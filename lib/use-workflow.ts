@@ -13,6 +13,7 @@ import {
   type ClosedMap,
   type DispatchInput,
   type DoneMap,
+  type SnoozedMap,
   type PinnedMap,
   type Route,
   type SectionNotes,
@@ -23,6 +24,7 @@ import { buildInbox, buildLineage, treePullRequests, type Group, type InboxItem 
 import { buildWorkstreams, statusSections, threadRows, workstreamRowKey, type Status, type Workstream, type Workstreams } from "./workstreams";
 import { isPinnedItem, pinnedItems, pinWorkstreams } from "./pins";
 import { usePullRequests } from "./pull-requests";
+import { byWake, nextWake } from "./snooze";
 
 /** The plugin's own state: dispatcher hand-offs, what you've marked done and the workstreams you closed or pinned. */
 function useWorkflowState() {
@@ -31,11 +33,12 @@ function useWorkflowState() {
   const [state, setState] = useState<{
     routes: readonly Route[];
     done: DoneMap;
+    snoozed: SnoozedMap;
     closed: ClosedMap;
     pinned: PinnedMap;
     notes: SectionNotes;
     dispatcher: { providerId: string; model: string } | null;
-  }>({ routes: [], done: {}, closed: {}, pinned: {}, notes: {}, dispatcher: null });
+  }>({ routes: [], done: {}, snoozed: {}, closed: {}, pinned: {}, notes: {}, dispatcher: null });
   const refetch = useCallback(() => {
     rpc.call("state", null).then(setState, () => {});
   }, [rpc]);
@@ -49,13 +52,32 @@ function useWorkflowState() {
         const next = { ...s.done };
         if (done) next[threadId] = Date.now();
         else delete next[threadId];
-        return { ...s, done: next };
+        const snoozed = { ...s.snoozed };
+        if (done) delete snoozed[threadId];
+        return { ...s, done: next, snoozed };
       });
       // Done means you've seen it: mark it read, or its unread reply would reopen it at once.
       if (done) void sdk.threads.markRead({ threadId }).catch(() => {});
       await rpc.call("setDone", { threadId, done });
     },
     [rpc, sdk],
+  );
+  /** Snooze a thread until `until` (epoch ms), or null to drop the snooze. Snoozing reopens a done thread. */
+  const setSnoozed = useCallback(
+    async (threadId: string, until: number | null) => {
+      setState((s) => {
+        const snoozed = { ...s.snoozed };
+        const done = { ...s.done };
+        if (until === null) delete snoozed[threadId];
+        else {
+          snoozed[threadId] = until;
+          delete done[threadId];
+        }
+        return { ...s, snoozed, done };
+      });
+      await rpc.call("setSnoozed", { threadId, until });
+    },
+    [rpc],
   );
   const setClosed = useCallback(
     async (sectionId: string, closed: boolean) => {
@@ -100,7 +122,7 @@ function useWorkflowState() {
     async (input: DispatchInput) => (await rpc.call("dispatch", input)).threadId,
     [rpc],
   );
-  return { ...state, setDone, setClosed, setPinned, forgetWorkstream, dispatch };
+  return { ...state, setDone, setSnoozed, setClosed, setPinned, forgetWorkstream, dispatch };
 }
 
 /** How often open PRs are re-read, so reviews and merges show up without a new turn. */
@@ -167,7 +189,7 @@ const LIFECYCLES = { experimental_lifecycles: ["active", "archived"] } as const;
 export function useInbox() {
   // Archived threads too: they fill the Archived section, a page at a time.
   const { threads, projects, sections, status, experimental_archived: archived } = useSidebarThreads(LIFECYCLES);
-  const { routes, done, closed, pinned, notes, dispatcher, setDone, setClosed, setPinned, forgetWorkstream, dispatch } = useWorkflowState();
+  const { routes, done, snoozed, closed, pinned, notes, dispatcher, setDone, setSnoozed, setClosed, setPinned, forgetWorkstream, dispatch } = useWorkflowState();
   const sdk = useSdk();
   // The model id's last segment reads well enough ("deepseek-v4p1-flash", "claude-haiku-5-5").
   const dispatcherLabel = dispatcher ? modelLabel(dispatcher.model) : null;
@@ -183,9 +205,10 @@ export function useInbox() {
   );
   const byEnvironment = usePullRequests(environmentIds);
   const byThread = useThreadPullRequests(liveThreadIds);
+  const wakeClock = useWakeClock(snoozed);
   const items = useMemo(
-    () => buildInbox(threads, routes, { byEnvironment, byThread }, done),
-    [threads, routes, byEnvironment, byThread, done],
+    () => buildInbox(threads, routes, { byEnvironment, byThread }, done, snoozed, wakeClock),
+    [threads, routes, byEnvironment, byThread, done, snoozed, wakeClock],
   );
   /** PRs one thread opened (its own, not its sub-threads'), for viewing a sub-thread. */
   const pullRequestsOf = useCallback(
@@ -243,6 +266,7 @@ export function useInbox() {
     archivedMore,
     pullRequestsOf,
     setDone,
+    setSnoozed,
     dispatch,
     dispatcherLabel,
     dispatcherModel: dispatcher,
@@ -300,6 +324,30 @@ export function useNow(): number {
   return now;
 }
 
+/** The longest a timer can wait (setTimeout overflows past this). */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * The current time, moved on exactly when the next snooze wakes (and when the
+ * tab comes back, since timers stall while a laptop sleeps), so a woken thread
+ * returns to the inbox without waiting for anything else to re-render it.
+ */
+function useWakeClock(snoozed: SnoozedMap): number {
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const next = nextWake(snoozed, clock);
+    if (next === null) return;
+    const id = window.setTimeout(() => setClock(Date.now()), Math.min(next - Date.now(), MAX_TIMER_MS) + 50);
+    return () => window.clearTimeout(id);
+  }, [snoozed, clock]);
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === "visible" && setClock(Date.now());
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
+  return clock;
+}
+
 /** useState that survives reloads, for layout preferences. */
 export function usePersistentState<T>(key: string, initial: T): [T, (value: T | ((prev: T) => T)) => void] {
   const storageKey = `bb-workflow:${key}`;
@@ -323,7 +371,7 @@ export function isTyping(target: EventTarget | null): boolean {
 }
 
 /** Section order below the Dispatching strip, as the inbox draws them. */
-const SECTION_ORDER: readonly Group[] = ["needs-you", "in-progress", "done", "archived"];
+const SECTION_ORDER: readonly Group[] = ["needs-you", "in-progress", "done", "snoozed", "archived"];
 const STATUS_ORDER: readonly Status[] = ["needs-you", "in-progress", "done"];
 
 /** How the inbox is laid out: by what each thread needs, or by workstream. */
@@ -348,9 +396,11 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
   const [storedCollapsed, setCollapsedGroups] = usePersistentState<Group[]>("collapsed-groups", []);
   // Archived starts collapsed, so it has its own flag (opening it is the exception).
   const [archivedOpen, setArchivedOpen] = usePersistentState("archived-open", false);
+  // So does Snoozed: it is for finding things, not for scanning.
+  const [snoozedOpen, setSnoozedOpen] = usePersistentState("snoozed-open", false);
   const collapsedGroups = useMemo(
-    () => (archivedOpen ? storedCollapsed : [...storedCollapsed, "archived" as const]),
-    [storedCollapsed, archivedOpen],
+    () => [...storedCollapsed, ...(archivedOpen ? [] : ["archived" as const]), ...(snoozedOpen ? [] : ["snoozed" as const])],
+    [storedCollapsed, archivedOpen, snoozedOpen],
   );
   const [projectFilter, setProjectFilter] = usePersistentState<string | null>("project-filter", null);
   const [query, setQuery] = useState("");
@@ -409,6 +459,7 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
                 row.kind === "workstream" ? workstreamRowKey(row.workstream) : row.item.thread.id,
               ),
         ),
+        !searching && collapsedGroups.includes("snoozed") ? [] : byWake(visible.filter((i) => i.group === "snoozed")).map((i) => i.thread.id),
       );
     }
     return pinned.concat(
@@ -416,7 +467,9 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
       SECTION_ORDER.flatMap((g) =>
         !searching && collapsedGroups.includes(g)
           ? []
-          : visible.filter((i) => i.group === g && !isPinnedItem(i)).map((i) => i.thread.id),
+          : (g === "snoozed" ? byWake(visible.filter((i) => i.group === g)) : visible.filter((i) => i.group === g && !isPinnedItem(i))).map(
+              (i) => i.thread.id,
+            ),
       ),
     );
   }, [visible, collapsedGroups, query, layout, workstreamSections, pinnedKeys, pinnedCollapsed]);
@@ -427,8 +480,10 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
     (group: Group) =>
       group === "archived"
         ? setArchivedOpen((open) => !open)
-        : setCollapsedGroups((prev) => (prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group])),
-    [setCollapsedGroups, setArchivedOpen],
+        : group === "snoozed"
+          ? setSnoozedOpen((open) => !open)
+          : setCollapsedGroups((prev) => (prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group])),
+    [setCollapsedGroups, setArchivedOpen, setSnoozedOpen],
   );
 
   return {

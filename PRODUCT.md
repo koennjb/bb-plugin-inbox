@@ -22,6 +22,7 @@ The Inbox page is the user's home for delegated work. It replaces a single long-
 - The delegate input takes pasted or dropped images (and files) and hands them to the delegation, so the thread that does the work receives them as real attachments.
 - Tracks every non-hidden root thread across projects. Sub-threads roll up under their root.
 - "Needs you" means a pending question or approval on a root, a non-draft PR in a root's tree, or a root that finished with an unread reply.
+- Snooze (right-click a thread, Snooze): pick a preset (later today, this evening, tomorrow morning, next week) or a date and time. The thread leaves Needs you, In progress and Done and sits in a collapsed Snoozed section, soonest wake first, with its wake time on the row. A snooze hides everything, new questions included, because you chose the time. At that time the thread returns to Needs you at the top (unless it is running, then In progress) and stays there until you act on it. "Wake now", "Snooze again" and Mark done are all available on the snoozed thread. Snoozing a done thread reopens it. Snoozed threads aren't pinned or grouped into workstreams while they wait.
 
 ## Product Principles
 - Scan first: one line of meaning per item. Detail lives in the selected item, not the list.

@@ -37,6 +37,9 @@ before your first task. PR status needs the `gh` CLI, signed in.
 - **Workstreams** group threads by what they're for. They are bb's own thread
   sections, so `bb thread section` manages them too. The layers button switches
   the inbox to one row per workstream; the **Board** page shows them as cards.
+- **Snooze**: right-click a thread and pick **Snooze**: later today, this
+  evening, tomorrow morning, next week, or a date and time. It waits in a
+  collapsed **Snoozed** section and comes back under Needs you at that time.
 - **Select several**: right-click a thread and pick **Select more**, or
   ⌘/Ctrl-click it. While selecting, a click ticks a row and Shift-click ticks a
   range. The bar at the bottom marks them done, archives them, or under **…**

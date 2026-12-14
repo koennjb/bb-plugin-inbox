@@ -24,7 +24,7 @@ const workstream = (id: string, items: InboxItem[], pinnedAt?: number): Workstre
 
 const keys = (rows: StatusRow[]) => rows.map((r) => (r.kind === "workstream" ? `ws:${r.workstream.section.id}` : r.item.thread.id));
 
-test("pins sort keyed by pinSortKey, then unkeyed newest pin first; archived and dispatching are left out", () => {
+test("pins sort keyed by pinSortKey, then unkeyed newest pin first; archived, dispatching and snoozed are left out", () => {
   const sorted = pinnedItems([
     item("old", { pinnedAt: 1 }),
     item("b", { pinSortKey: "b", pinnedAt: 9 }),
@@ -33,6 +33,7 @@ test("pins sort keyed by pinSortKey, then unkeyed newest pin first; archived and
     item("unpinned", null),
     item("archived", { pinnedAt: 7 }, "archived"),
     item("dispatching", { pinnedAt: 7 }, "dispatching"),
+    item("snoozed", { pinnedAt: 7 }, "snoozed"),
   ]);
   assert.deepEqual(sorted.map((i) => i.thread.id), ["a", "b", "new", "old"]);
 });

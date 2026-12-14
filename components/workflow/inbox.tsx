@@ -47,13 +47,16 @@ import type { PullRequest } from "@/lib/pull-requests";
 import { relativeTime, type InboxLayout } from "@/lib/use-workflow";
 import { workstreamKey } from "@/lib/view";
 import { renamedLabel, statusOf, threadRows, workstreamRowKey, type Status, type StatusRow, type Workstream } from "@/lib/workstreams";
+import { byWake, formatWake } from "@/lib/snooze";
 import { PrHoverCard } from "./pr-hover";
 import { SelectionBar, useBulkActions } from "./selection-bar";
+import { useSnoozeMenu, type OnSnooze } from "./snooze";
 
 export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> = [
   { id: "needs-you", title: "Needs you", empty: "You're all caught up." },
   { id: "in-progress", title: "In progress", empty: "Nothing running." },
   { id: "done", title: "Done", empty: "Nothing closed out yet." },
+  { id: "snoozed", title: "Snoozed", empty: "Nothing snoozed." },
   { id: "archived", title: "Archived", empty: "Nothing archived." },
 ];
 
@@ -122,6 +125,10 @@ export function describeReason(reason: Reason): { icon: string; color: string; t
         color: "--timeline-accent",
         text: reason.commands > 1 ? `Running ${reason.commands} background commands` : "Running a background command",
       };
+    case "snoozed":
+      return { icon: "AlarmClock", color: "--muted-foreground", text: "Snoozed" };
+    case "woke":
+      return { icon: "AlarmClock", color: "--attention", text: "Snooze ended" };
     case "done":
     case "archived":
       return null;
@@ -181,7 +188,7 @@ export function PrSummary({ prs, className }: { prs: readonly PullRequest[]; cla
 
 /** The row's leading tile: what kind of attention, at a glance. Running work uses bb's own spinner. */
 /** Done and archived items are quiet: grey tiles, muted titles, no reason line. */
-const settled = (item: InboxItem) => item.group === "done" || item.group === "archived";
+const settled = (item: InboxItem) => item.group === "done" || item.group === "archived" || item.group === "snoozed";
 
 export function Tile({ item, compact = false }: { item: InboxItem; compact?: boolean }) {
   const reason = describeReason(item.reason);
@@ -229,6 +236,7 @@ const InboxRow = memo(function InboxRow({
   onCheck,
   bulkThreads,
   bulkInline,
+  onSnooze,
 }: {
   item: InboxItem;
   selected: boolean;
@@ -249,10 +257,13 @@ const InboxRow = memo(function InboxRow({
   bulkThreads?: readonly PluginThreadActionTarget[];
   /** The inbox's own actions on the ticked threads, for a ticked row's menu. */
   bulkInline?: readonly PluginThreadActionsInlineItem[];
+  onSnooze: OnSnooze;
 }) {
   const done = settled(item);
   const checkable = !!onCheck && isSelectable(item);
   const ticking = checkable && selecting;
+  const snooze = useSnoozeMenu(item, now, onSnooze);
+  const wakesAt = item.reason.kind === "snoozed" ? item.reason.until : null;
   const fresh = item.group === "needs-you" && (item.thread.isUnread || item.thread.hasPendingInteraction);
   const archive = useArchiveAction(item.thread);
   const doneAction = item.group === "done"
@@ -265,6 +276,7 @@ const InboxRow = memo(function InboxRow({
     : [
         ...(checkable ? [{ key: "inbox-select", group: "0_select", action: { label: "Select more", icon: "ListChecks", run: () => onCheck(item.thread.id, false) } }] : []),
         ...(doneAction ? [{ key: "workflow-done", group: "1_state", action: doneAction }] : []),
+        ...snooze.inline,
       ];
   return (
     <li role="presentation" className="group/row relative">
@@ -322,10 +334,10 @@ const InboxRow = memo(function InboxRow({
               <span
                 className={cn(
                   "shrink-0 text-[11px] tabular-nums text-muted-foreground",
-                  archive && !ticking && "pointer-fine:group-focus-within/row:invisible pointer-fine:group-hover/row:invisible",
+                  (archive || wakesAt) && !ticking && "pointer-fine:group-focus-within/row:invisible pointer-fine:group-hover/row:invisible",
                 )}
               >
-                {relativeTime(item.sortAt, now)}
+                {wakesAt ? formatWake(wakesAt, now) : relativeTime(item.sortAt, now)}
               </span>
             </span>
             <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-5 text-muted-foreground">
@@ -355,8 +367,19 @@ const InboxRow = memo(function InboxRow({
           </span>
         </button>
       </ThreadActionsContextMenu>
-      {/* Over the row's time, on hover: a sibling of the row's button, since buttons can't nest. Not while ticking, where it would archive just this one. */}
-      {archive && !ticking ? (
+      {snooze.dialog}
+      {/* Over the row's time, on hover: a sibling of the row's button, since buttons can't nest. Not while ticking, where it would act on just this one. */}
+      {ticking ? null : wakesAt ? (
+        <button
+          type="button"
+          onClick={() => onSnooze(item, Date.now())}
+          aria-label="Wake now"
+          title="Wake now"
+          className="absolute right-1.5 top-1.5 flex size-7 pointer-coarse:hidden cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover/row:opacity-100"
+        >
+          <Icon name="Bell" fallback="Clock" className="size-3.5" />
+        </button>
+      ) : archive ? (
         <button
           type="button"
           onClick={() => void archive.run()}
@@ -720,6 +743,7 @@ export function InboxRows({
   onSelect,
   onOpenWorkstream,
   onSetDone,
+  onSnooze,
   onSetPinned,
   onRenameWorkstream,
   onDeleteWorkstream,
@@ -739,6 +763,7 @@ export function InboxRows({
   onSelect: (threadId: string) => void;
   onOpenWorkstream: (sectionId: string) => void;
   onSetDone: (item: InboxItem, done: boolean) => void;
+  onSnooze: OnSnooze;
   /** Pin or unpin a workstream row; omit where that isn't offered. */
   onSetPinned?: (sectionId: string, pinned: boolean) => void;
   onRenameWorkstream?: (sectionId: string, name: string) => Promise<unknown>;
@@ -777,6 +802,7 @@ export function InboxRows({
             onCheck={selection?.onCheck}
             bulkThreads={selection?.bulkThreads}
             bulkInline={selection?.inline}
+            onSnooze={onSnooze}
           />
         ),
       )}
@@ -1037,6 +1063,7 @@ export const InboxPane = forwardRef<
     onSelect: (threadId: string) => void;
     onOpenWorkstream: (sectionId: string) => void;
     onSetDone: (item: InboxItem, done: boolean) => void;
+    onSnooze: OnSnooze;
     onCompose: () => void;
     composing: boolean;
     /** Hide the inbox; absent on phones, where it's its own screen. */
@@ -1087,14 +1114,16 @@ export const InboxPane = forwardRef<
       onSelect={props.onSelect}
       onOpenWorkstream={props.onOpenWorkstream}
       onSetDone={props.onSetDone}
+      onSnooze={props.onSnooze}
       onSetPinned={props.onSetPinned}
       onRenameWorkstream={props.onRenameWorkstream}
       onDeleteWorkstream={props.onDeleteWorkstream}
     />
   );
   const byGroup = useMemo(() => {
-    const by: Record<Group, InboxItem[]> = { dispatching: [], "needs-you": [], "in-progress": [], done: [], archived: [] };
+    const by: Record<Group, InboxItem[]> = { dispatching: [], "needs-you": [], "in-progress": [], done: [], snoozed: [], archived: [] };
     for (const item of items) if (!isPinnedItem(item)) by[item.group].push(item);
+    by.snoozed = byWake(by.snoozed);
     return by;
   }, [items]);
   const projects = useMemo(() => {
@@ -1116,7 +1145,9 @@ export const InboxPane = forwardRef<
   if (props.pinned.length > 0 && (searching || !props.pinnedCollapsed)) tickable.set("pinned", selectableIds(props.pinned));
   for (const group of GROUPS) {
     if (group.id === "archived" || (!searching && props.collapsedGroups.includes(group.id))) continue;
-    tickable.set(group.id, selectableIds(byWorkstream ? props.workstreamSections[group.id as Status] : threadRows(byGroup[group.id])));
+    // The workstream layout has no Snoozed status: its Snoozed section lists threads, as the status layout does.
+    const list = byWorkstream && group.id !== "snoozed" ? props.workstreamSections[group.id as Status] : threadRows(byGroup[group.id]);
+    tickable.set(group.id, selectableIds(list));
   }
   const order = [...tickable.values()].flat();
   const orderKey = order.join(",");
@@ -1318,6 +1349,17 @@ export const InboxPane = forwardRef<
                 </Section>
               );
             })}
+            {byGroup.snoozed.length > 0 ? (
+              <Section
+                title="Snoozed"
+                count={byGroup.snoozed.length}
+                collapsed={!query.trim() && props.collapsedGroups.includes("snoozed")}
+                onToggle={() => props.onToggleGroup("snoozed")}
+                aside={selectAll("snoozed", "Snoozed")}
+              >
+                {rows(threadRows(byGroup.snoozed), "Snoozed")}
+              </Section>
+            ) : null}
             {props.closedWorkstreams.length > 0 ? (
               <Section
                 title="Closed"
@@ -1353,7 +1395,7 @@ export const InboxPane = forwardRef<
         ) : (
           GROUPS.map((group) => {
             const list = byGroup[group.id];
-            if (filtering && list.length === 0) return null;
+            if ((filtering || group.id === "snoozed") && list.length === 0) return null;
             const collapsed = !query.trim() && props.collapsedGroups.includes(group.id);
             return (
               <Section

@@ -21,6 +21,7 @@ import {
   CONFIG_CHANGED,
   dispatcherConfigSchema,
   doneSchema,
+  snoozedSchema,
   PRS_CHANGED,
   ROUTES_CHANGED,
   routeSchema,
@@ -32,6 +33,7 @@ import {
   type DispatchInput,
   type DispatcherConfig,
   type DoneMap,
+  type SnoozedMap,
   type Route,
   type SectionNotes,
   type SectionNotesBySource,
@@ -49,6 +51,7 @@ const DISPATCHER_DEFAULTS = {
 const CONFIG_KEY = "dispatcher-config";
 const ROUTES_KEY = "dispatches";
 const DONE_KEY = "done";
+const SNOOZED_KEY = "snoozed";
 const CLOSED_KEY = "closed-workstreams";
 const PINNED_KEY = "pinned-workstreams";
 const SECTION_NOTES_KEY = "section-notes";
@@ -137,6 +140,14 @@ export default async function plugin(bb: BbPluginApi) {
   const done: DoneMap = doneSchema.catch({}).parse((await bb.storage.kv.get(DONE_KEY)) ?? {});
   async function saveDone() {
     await bb.storage.kv.set(DONE_KEY, done);
+    bb.realtime.publish(ROUTES_CHANGED, null);
+  }
+
+  // Snoozed: a root thread and the time it wakes. Yours to set, kept until you
+  // act on the thread. Done and snoozed never hold at once, so each clears the other.
+  const snoozed: SnoozedMap = snoozedSchema.catch({}).parse((await bb.storage.kv.get(SNOOZED_KEY)) ?? {});
+  async function saveSnoozed() {
+    await bb.storage.kv.set(SNOOZED_KEY, snoozed);
     bb.realtime.publish(ROUTES_CHANGED, null);
   }
 
@@ -251,6 +262,7 @@ export default async function plugin(bb: BbPluginApi) {
     state: async () => ({
       routes: [...routes.values()],
       done,
+      snoozed,
       closed,
       pinned,
       notes: Object.values(notesBySource).reduce<SectionNotes>((all, notes) => ({ ...all, ...notes }), {}),
@@ -276,6 +288,20 @@ export default async function plugin(bb: BbPluginApi) {
       if (isDone) done[threadId] = Date.now();
       else delete done[threadId];
       await saveDone();
+      if (isDone && threadId in snoozed) {
+        delete snoozed[threadId];
+        await saveSnoozed();
+      }
+      return { ok: true as const };
+    },
+    setSnoozed: async ({ threadId, until }) => {
+      if (until === null) delete snoozed[threadId];
+      else snoozed[threadId] = until;
+      await saveSnoozed();
+      if (until !== null && threadId in done) {
+        delete done[threadId];
+        await saveDone();
+      }
       return { ok: true as const };
     },
     setClosed: async ({ sectionId, closed: isClosed }) => {

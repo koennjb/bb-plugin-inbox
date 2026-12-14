@@ -22,6 +22,7 @@ import type { Route } from "@/lib/contract";
 import type { PullRequest } from "@/lib/pull-requests";
 import { relativeTime, useNow } from "@/lib/use-workflow";
 import { actionTarget, prState, PrStateIcon, useArchiveAction } from "./inbox";
+import { useSnoozeMenu, type OnSnooze } from "./snooze";
 
 const STATUS: Record<Group, { label: string; dot: string; live?: boolean }> = {
   dispatching: {
@@ -36,6 +37,7 @@ const STATUS: Record<Group, { label: string; dot: string; live?: boolean }> = {
     live: true,
   },
   done: { label: "Done", dot: "bg-[var(--success)]" },
+  snoozed: { label: "Snoozed", dot: "bg-muted-foreground" },
   archived: { label: "Archived", dot: "bg-muted-foreground" },
 };
 
@@ -174,6 +176,7 @@ export function Detail({
   inboxHidden,
   onShowInbox,
   onSetDone,
+  onSnooze,
   onOpen,
   onClose,
   onBack,
@@ -195,6 +198,7 @@ export function Detail({
   inboxHidden: boolean;
   onShowInbox: () => void;
   onSetDone: (item: InboxItem, done: boolean) => void;
+  onSnooze: OnSnooze;
   /** Open another thread in this view. */
   onOpen: (threadId: string) => void;
   /** Close the thread and go back to the compose view. */
@@ -213,6 +217,7 @@ export function Detail({
   const { providers } = useProviders();
   const now = useNow();
   const thread = threadById.get(threadId);
+  const snooze = useSnoozeMenu(item?.thread.id === threadId ? item : null, now, onSnooze);
   const archive = useArchiveAction(thread);
   const dispatcherIds = useMemo(() => new Set(routes.map((r) => r.dispatcherThreadId)), [routes]);
   const isRoot = item?.thread.id === threadId;
@@ -403,7 +408,7 @@ export function Detail({
             {thread ? (
               <ThreadActionsMenu
                 thread={actionTarget(thread)}
-                inline={stateActions}
+                inline={[...stateActions, ...snooze.inline]}
                 align="end"
                 trigger={(props) => (
                   <Button
@@ -422,6 +427,7 @@ export function Detail({
           {detailsOpen ? <div className="px-2.5 pb-2">{details}</div> : null}
         </header>
         {chat}
+        {snooze.dialog}
       </div>
     );
   }
@@ -489,6 +495,11 @@ export function Detail({
                   Reopen
                 </Button>
               </>
+            ) : isRoot && item?.group === "snoozed" ? (
+              <Button size="sm" onClick={() => onSnooze(item, Date.now())} className="gap-1.5">
+                <Icon name="Bell" fallback="Clock" />
+                Wake now
+              </Button>
             ) : null}
             <Button variant="ghost" size="sm" onClick={() => navigate.toThread(threadId)}>
               Open thread
@@ -496,6 +507,7 @@ export function Detail({
             {thread ? (
               <ThreadActionsMenu
                 thread={actionTarget(thread)}
+                inline={snooze.inline}
                 align="end"
                 trigger={(props) => (
                   <Button {...props} variant="ghost" size="sm" aria-label="Thread actions" className="w-8 px-0">
@@ -531,6 +543,7 @@ export function Detail({
         {details}
       </header>
       {chat}
+      {snooze.dialog}
     </div>
   );
 }

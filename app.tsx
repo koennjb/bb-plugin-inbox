@@ -112,7 +112,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
   // Phones get one screen at a time: the inbox, a thread, or New task.
   const compact = useIsCompactViewport();
   const inbox = useInbox();
-  const { items, routes, threadById, lineage, archivedMore, pullRequestsOf, setDone, dispatch, dispatcherLabel, dispatcherModel, projectName, projectOptions, workstreamOptions, loading } =
+  const { items, routes, threadById, lineage, archivedMore, pullRequestsOf, setDone, setSnoozed, dispatch, dispatcherLabel, dispatcherModel, projectName, projectOptions, workstreamOptions, loading } =
     inbox;
 
   const [inboxWidth, setInboxWidth] = usePersistentState("inbox-width", INBOX_WIDTH.default);
@@ -207,20 +207,33 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
     else select(compact ? LIST : lastOpen, { replace: true });
   }, [urlKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Marking done moves on to the next thing that needs you, like an email inbox.
+  // Marking done or snoozing moves on to the next thing that needs you, like an email inbox.
+  const moveOn = useCallback(
+    (item: InboxItem) => {
+      if (item.thread.id !== selected?.thread.id) return;
+      if (compact) return toList();
+      const queue = items.filter((i) => i.group === "needs-you");
+      const at = queue.findIndex((i) => i.thread.id === item.thread.id);
+      const next = queue[at + 1] ?? queue[at - 1];
+      if (next) select(next.thread.id);
+      else compose();
+    },
+    [items, selected, select, compose, compact, toList],
+  );
   const markDone = useCallback(
     async (item: InboxItem, done: boolean) => {
-      if (done && item.thread.id === selected?.thread.id && compact) toList();
-      else if (done && item.thread.id === selected?.thread.id) {
-        const queue = items.filter((i) => i.group === "needs-you");
-        const at = queue.findIndex((i) => i.thread.id === item.thread.id);
-        const next = queue[at + 1] ?? queue[at - 1];
-        if (next) select(next.thread.id);
-        else compose();
-      }
+      if (done) moveOn(item);
       await setDone(item.thread.id, done);
     },
-    [items, selected, select, compose, setDone, compact, toList],
+    [moveOn, setDone],
+  );
+  // Waking a thread keeps you where you are: it lands in Needs you.
+  const snooze = useCallback(
+    async (item: InboxItem, until: number | null) => {
+      if (until !== null && until > Date.now()) moveOn(item);
+      await setSnoozed(item.thread.id, until);
+    },
+    [moveOn, setSnoozed],
   );
 
 
@@ -296,6 +309,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
             onToggleGroup={toggleGroup}
             onSelect={select}
             onSetDone={markDone}
+            onSnooze={(item, until) => void snooze(item, until)}
             onCompose={compose}
             composing={false}
             loading={loading}
@@ -317,6 +331,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               inboxHidden={false}
               onShowInbox={toList}
               onSetDone={(item, done) => void markDone(item, done)}
+              onSnooze={(item, until) => void snooze(item, until)}
               onOpen={select}
               onClose={toList}
               onBack={workstreamId ? () => go(workstreamId, "") : toList}
@@ -338,6 +353,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onShowInbox={toList}
               onSelect={select}
               onSetDone={markDone}
+            onSnooze={(item, until) => void snooze(item, until)}
               onSetClosed={(id, closed) => void inbox.setClosed(id, closed)}
               onRename={inbox.renameWorkstream}
               onDelete={inbox.deleteWorkstream}
@@ -401,6 +417,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onToggleGroup={toggleGroup}
               onSelect={select}
               onSetDone={markDone}
+            onSnooze={(item, until) => void snooze(item, until)}
               onCompose={compose}
               composing={!viewId}
               onCollapse={() => setInboxOpen(false)}
@@ -431,6 +448,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onShowInbox={() => setInboxOpen(true)}
               onSelect={select}
               onSetDone={markDone}
+            onSnooze={(item, until) => void snooze(item, until)}
               onSetClosed={(id, closed) => void inbox.setClosed(id, closed)}
               onRename={inbox.renameWorkstream}
               onDelete={inbox.deleteWorkstream}
@@ -455,6 +473,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
             inboxHidden={!inboxOpen && !columnShown}
             onShowInbox={() => setInboxOpen(true)}
             onSetDone={(item, done) => void markDone(item, done)}
+              onSnooze={(item, until) => void snooze(item, until)}
             onOpen={select}
             onClose={compose}
             workstream={threadWorkstream}

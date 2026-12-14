@@ -41,6 +41,10 @@ export type Route = z.infer<typeof routeSchema>;
 export const doneSchema = z.record(z.string(), z.number());
 export type DoneMap = z.infer<typeof doneSchema>;
 
+/** Thread id → when it wakes from a snooze (epoch ms). */
+export const snoozedSchema = z.record(z.string(), z.number());
+export type SnoozedMap = z.infer<typeof snoozedSchema>;
+
 /** Workstream (bb thread section id) → when you closed it (epoch ms). */
 export const closedSchema = z.record(z.string(), z.number());
 export type ClosedMap = z.infer<typeof closedSchema>;
@@ -95,6 +99,7 @@ export const rpcContract = defineRpcContract({
       done: doneSchema,
       closed: closedSchema,
       pinned: pinnedSchema,
+      snoozed: snoozedSchema,
       notes: sectionNotesSchema,
       dispatcher: z.object({ providerId: z.string(), model: z.string() }),
     }),
@@ -114,6 +119,11 @@ export const rpcContract = defineRpcContract({
   },
   /** Mark a root thread done (it leaves "Needs you"), or reopen it. */
   setDone: { input: z.object({ threadId: z.string(), done: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
+  /** Snooze a root thread until a time (it leaves the inbox until then), or pass null to drop the snooze. Snoozing a done thread reopens it. */
+  setSnoozed: {
+    input: z.object({ threadId: z.string(), until: z.number().int().positive().nullable() }),
+    output: z.object({ ok: z.literal(true) }),
+  },
   /** Close a workstream (it leaves the workstream view until new work lands in it), or reopen it. */
   setClosed: { input: z.object({ sectionId: z.string(), closed: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
   /** Pin a workstream to the top of the inbox, or unpin it. */

@@ -2,8 +2,8 @@
 // sections; a root thread is in one when its `sectionId` names it. Pure, like
 // buildInbox, so the rules live in one place:
 //
-// - Items are the inbox's root items that aren't archived or still being
-//   dispatched (those keep their own strip). Threads in no workstream are
+// - Items are the inbox's root items that aren't archived, snoozed or still
+//   being dispatched (those keep their own strip or section). Threads in no workstream are
 //   `loose`, done ones included.
 // - A workstream lists its items by what they need: Needs you, then In
 //   progress, then Done, newest first within each.
@@ -56,13 +56,13 @@ export function statusSections(open: readonly Workstream[], loose: readonly Inbo
   for (const workstream of open) {
     sections[statusOf(workstream.needsYou, workstream.inProgress)].push({ kind: "workstream", workstream });
   }
-  // buildWorkstreams leaves dispatching and archived items out of `loose`.
+  // buildWorkstreams leaves dispatching, snoozed and archived items out of `loose`.
   for (const item of loose) sections[item.group as Status].push({ kind: "thread", item });
   for (const rows of Object.values(sections)) rows.sort((a, b) => at(b) - at(a));
   return sections;
 }
 
-const ORDER: Record<Group, number> = { dispatching: 0, "needs-you": 1, "in-progress": 2, done: 3, archived: 4 };
+const ORDER: Record<Group, number> = { dispatching: 0, "needs-you": 1, "in-progress": 2, done: 3, snoozed: 4, archived: 5 };
 
 export function buildWorkstreams(
   items: readonly InboxItem[],
@@ -78,7 +78,7 @@ export function buildWorkstreams(
   for (const item of items) {
     const sectionId = item.thread.sectionId;
     const home = sectionId && known.has(sectionId) ? sectionId : null;
-    if (item.group === "dispatching") continue;
+    if (item.group === "dispatching" || item.group === "snoozed") continue;
     if (item.group === "archived") {
       if (home) archivedIn.add(home);
       continue;

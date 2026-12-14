@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { Group, InboxItem } from "@/lib/inbox";
 import { threadRows, type Workstream } from "@/lib/workstreams";
+import type { OnSnooze } from "./snooze";
 import { CloseWorkstream, DeleteWorkstream, EditableName, GROUPS, InboxRows, Rollup, Section, useProviderById } from "./inbox";
 
 export function WorkstreamColumn(props: {
@@ -27,6 +28,7 @@ export function WorkstreamColumn(props: {
   onShowInbox: () => void;
   onSelect: (threadId: string) => void;
   onSetDone: (item: InboxItem, done: boolean) => void;
+  onSnooze: OnSnooze;
   onSetClosed: (sectionId: string, closed: boolean) => void;
   /** Rejects with a message to show in the field. */
   onRename: (sectionId: string, name: string) => Promise<unknown>;
@@ -49,6 +51,7 @@ export function WorkstreamColumn(props: {
     onShowInbox,
     onSelect,
     onSetDone,
+    onSnooze,
     onSetClosed,
     onRename,
     onDelete,
@@ -149,6 +152,7 @@ export function WorkstreamColumn(props: {
                   onSelect={onSelect}
                   onOpenWorkstream={() => {}}
                   onSetDone={onSetDone}
+                  onSnooze={onSnooze}
                 />
               </Section>
             );

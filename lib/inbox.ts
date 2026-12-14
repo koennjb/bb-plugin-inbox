@@ -19,6 +19,11 @@
 //   blockers stay with their parent: it handles them and tells you if it
 //   needs you.
 //
+// - "Snoozed": you asked not to see it until a time (see snooze.ts). It sits
+//   in its own section, soonest wake first, whatever else happens to it. At
+//   the wake time it lands in Needs you, unless it is running (then it is in
+//   progress), until you act on it: reply, mark it done, or snooze it again.
+//
 // - "Archived": archived roots. A dispatcher that handed off is hidden from
 //   here too (its workers link back to it). Loaded a page at a time; the
 //   section starts collapsed.
@@ -29,7 +34,7 @@ import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { Route } from "./contract";
 import type { PullRequest } from "./pull-requests";
 
-export type Group = "dispatching" | "needs-you" | "in-progress" | "done" | "archived";
+export type Group = "dispatching" | "needs-you" | "in-progress" | "done" | "snoozed" | "archived";
 
 export type Reason =
   | { kind: "question" }
@@ -40,6 +45,8 @@ export type Reason =
   | { kind: "working"; subThreads: number; running: number }
   | { kind: "background"; commands: number }
   | { kind: "done"; pr: PullRequest | null }
+  | { kind: "snoozed"; until: number }
+  | { kind: "woke"; at: number }
   | { kind: "archived" };
 
 export interface InboxItem {
@@ -110,6 +117,8 @@ export function buildInbox(
   routes: readonly Route[],
   sources: PullRequestSources,
   done: Readonly<Record<string, number>>,
+  snoozed: Readonly<Record<string, number>> = {},
+  now: number = Date.now(),
 ): InboxItem[] {
   const children = new Map<string, PluginSidebarThread[]>();
   for (const t of threads) {
@@ -166,6 +175,10 @@ export function buildInbox(
 
     const running = tree.filter(isBusy).length;
     const backgroundCommands = tree.reduce((n, t) => n + t.activity.backgroundCommands, 0);
+    // A snooze hides the thread until its time. After that it counts as "woke"
+    // until something newer happens to the thread (a reply, a new question).
+    const wakeAt = snoozed[thread.id];
+    const woke = wakeAt !== undefined && wakeAt <= now && wakeAt >= thread.latestAttentionAt;
     const base = {
       thread,
       descendants,
@@ -173,8 +186,12 @@ export function buildInbox(
       dispatchedBy: dispatcherOf.get(thread.id) ?? null,
       prs,
       pr,
-      sortAt: thread.latestAttentionAt || thread.updatedAt,
+      sortAt: woke ? wakeAt : thread.latestAttentionAt || thread.updatedAt,
     };
+    if (wakeAt !== undefined && wakeAt > now) {
+      items.push({ ...base, group: "snoozed", reason: { kind: "snoozed", until: wakeAt }, sortAt: wakeAt });
+      continue;
+    }
 
     // Marked done, and nothing new has come in since. Only you mark a thread
     // done; a settled PR never does it for you. An unread reply is new since
@@ -206,6 +223,9 @@ export function buildInbox(
       // Still working, even with a PR up: don't ask for a review mid-change.
       group = "in-progress";
       reason = { kind: "working", subThreads: descendants.length, running };
+    } else if (woke) {
+      group = "needs-you";
+      reason = { kind: "woke", at: wakeAt };
     } else if (markedDone) {
       group = "done";
       reason = { kind: "done", pr };

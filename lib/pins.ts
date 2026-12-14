@@ -1,8 +1,8 @@
 // What the inbox keeps at the top. Pure, like buildInbox, so the rules live in one place:
 //
 // - A pinned thread is hoisted into the Pinned section, out of its status or
-//   workstream position. Archived and still-dispatching items stay where they
-//   are: pinning isn't what they are about.
+//   workstream position. Archived, snoozed and still-dispatching items stay
+//   where they are: pinning isn't what they are about.
 // - Pinned threads sort the way bb sorts its own: keyed pins by `pinSortKey`,
 //   then the rest by `pinnedAt`, newest pin first.
 // - bb can't pin a thread section, so a pinned workstream is state we keep
@@ -12,7 +12,7 @@ import type { InboxItem } from "./inbox";
 import { threadRows, type StatusRow, type Workstream } from "./workstreams.ts";
 
 export const isPinnedItem = (item: InboxItem) =>
-  item.thread.isPinned && item.group !== "archived" && item.group !== "dispatching";
+  item.thread.isPinned && item.group !== "archived" && item.group !== "dispatching" && item.group !== "snoozed";
 
 function comparePins(a: PluginSidebarThread, b: PluginSidebarThread): number {
   if (a.pinSortKey !== null && b.pinSortKey !== null) return a.pinSortKey < b.pinSortKey ? -1 : a.pinSortKey > b.pinSortKey ? 1 : 0;

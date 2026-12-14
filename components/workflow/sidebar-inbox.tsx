@@ -18,7 +18,7 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
   const navigate = useBbNavigate();
   const now = useNow();
   const inbox = useInbox();
-  const { items, archivedMore, setDone, projectName, loading } = inbox;
+  const { items, archivedMore, setDone, setSnoozed, projectName, loading } = inbox;
   const list = useInboxList(items, projectName, inbox.workstreams);
   const { view, openIn } = useSidebarInbox();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -49,6 +49,7 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
     onNavigate();
   };
   const markDone = (item: InboxItem, done: boolean) => void setDone(item.thread.id, done);
+  const snooze = (item: InboxItem, until: number | null) => void setSnoozed(item.thread.id, until);
 
   return (
     <InboxPane
@@ -68,6 +69,7 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
       onSelect={open}
       onOpenWorkstream={openWorkstreamView}
       onSetDone={markDone}
+      onSnooze={snooze}
       onCompose={compose}
       composing={false}
       loading={loading}
