@@ -37,6 +37,11 @@ before your first task. PR status needs the `gh` CLI, signed in.
 - **Workstreams** group threads by what they're for. They are bb's own thread
   sections, so `bb thread section` manages them too. The layers button switches
   the inbox to one row per workstream; the **Board** page shows them as cards.
+- **Select several**: right-click a thread and pick **Select more**, or
+  ⌘/Ctrl-click it. While selecting, a click ticks a row and Shift-click ticks a
+  range. The bar at the bottom marks them done, archives them, or under **…**
+  reopens, moves them to a workstream, marks them read, pins or deletes them.
+  Right-clicking a ticked row offers the same. Esc clears the selection.
 - **Pull requests**: each row shows the PRs its thread opened and their state.
 - **Sidebar inbox**: the inbox can replace bb's sidebar thread list, under
   Settings → Appearance → Sidebar.

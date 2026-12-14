@@ -12,7 +12,7 @@
 // (one of bb's own thread sections) is a single row in the most urgent section
 // of its threads; clicking it opens the workstream's view. Threads in no
 // workstream stay ordinary rows.
-import { forwardRef, memo, useMemo, useState } from "react";
+import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   experimental_ProviderIcon as ProviderIcon,
@@ -23,6 +23,7 @@ import {
   ThreadTitle,
   type PluginSidebarThread,
   type PluginThreadActionTarget,
+  type PluginThreadActionsInlineItem,
 } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,11 +42,13 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { Group, InboxItem, Reason } from "@/lib/inbox";
 import { isPinnedItem } from "@/lib/pins";
+import { isSelectable, pruneSelection, selectableIds, selectionState, setMany, tick } from "@/lib/selection";
 import type { PullRequest } from "@/lib/pull-requests";
 import { relativeTime, type InboxLayout } from "@/lib/use-workflow";
 import { workstreamKey } from "@/lib/view";
 import { renamedLabel, statusOf, threadRows, workstreamRowKey, type Status, type StatusRow, type Workstream } from "@/lib/workstreams";
 import { PrHoverCard } from "./pr-hover";
+import { SelectionBar, useBulkActions } from "./selection-bar";
 
 export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> = [
   { id: "needs-you", title: "Needs you", empty: "You're all caught up." },
@@ -208,6 +211,10 @@ export function Tile({ item, compact = false }: { item: InboxItem; compact?: boo
   );
 }
 
+/** A ticked row: a soft tint plus a hairline, apart from the solid fill of the open thread. */
+const CHECKED_ROW =
+  "bg-[color-mix(in_oklab,var(--timeline-accent)_10%,transparent)] hover:bg-[color-mix(in_oklab,var(--timeline-accent)_14%,transparent)] ring-1 ring-inset ring-[color-mix(in_oklab,var(--timeline-accent)_35%,transparent)]";
+
 const InboxRow = memo(function InboxRow({
   item,
   selected,
@@ -217,6 +224,11 @@ const InboxRow = memo(function InboxRow({
   workstream,
   onSelect,
   onSetDone,
+  checked,
+  selecting,
+  onCheck,
+  bulkThreads,
+  bulkInline,
 }: {
   item: InboxItem;
   selected: boolean;
@@ -227,8 +239,20 @@ const InboxRow = memo(function InboxRow({
   workstream: string | undefined;
   onSelect: (threadId: string) => void;
   onSetDone: (item: InboxItem, done: boolean) => void;
+  /** Ticked for a bulk action. Distinct from `selected`, the thread open in the panel. */
+  checked: boolean;
+  /** Some row is ticked: every tickable row shows its checkbox, and a click ticks instead of opening. */
+  selecting: boolean;
+  /** Absent where rows can't be ticked. `range` extends from the last ticked row. */
+  onCheck?: (threadId: string, range: boolean) => void;
+  /** The ticked threads, given to the ticked rows' right-click menu so bb's own actions act on all of them. */
+  bulkThreads?: readonly PluginThreadActionTarget[];
+  /** The inbox's own actions on the ticked threads, for a ticked row's menu. */
+  bulkInline?: readonly PluginThreadActionsInlineItem[];
 }) {
   const done = settled(item);
+  const checkable = !!onCheck && isSelectable(item);
+  const ticking = checkable && selecting;
   const fresh = item.group === "needs-you" && (item.thread.isUnread || item.thread.hasPendingInteraction);
   const archive = useArchiveAction(item.thread);
   const doneAction = item.group === "done"
@@ -236,25 +260,53 @@ const InboxRow = memo(function InboxRow({
     : item.group === "needs-you"
       ? { label: "Mark done", icon: "Check", run: () => onSetDone(item, true) }
       : null;
+  const inline: PluginThreadActionsInlineItem[] = checked && bulkInline
+    ? [...bulkInline]
+    : [
+        ...(checkable ? [{ key: "inbox-select", group: "0_select", action: { label: "Select more", icon: "ListChecks", run: () => onCheck(item.thread.id, false) } }] : []),
+        ...(doneAction ? [{ key: "workflow-done", group: "1_state", action: doneAction }] : []),
+      ];
   return (
     <li role="presentation" className="group/row relative">
-      <ThreadActionsContextMenu
-        thread={actionTarget(item.thread)}
-        inline={doneAction ? [{ key: "workflow-done", group: "1_state", action: doneAction }] : []}
-      >
+      <ThreadActionsContextMenu thread={actionTarget(item.thread)} experimental_bulkThreads={checked ? bulkThreads : undefined} inline={inline}>
         <button
           type="button"
           role="option"
           aria-selected={selected}
+          aria-checked={ticking ? checked : undefined}
           data-row-id={item.thread.id}
           tabIndex={selected ? 0 : -1}
-          onClick={() => onSelect(item.thread.id)}
+          onClick={(event) => {
+            if (checkable && (selecting || event.metaKey || event.ctrlKey || event.shiftKey)) onCheck(item.thread.id, event.shiftKey);
+            else onSelect(item.thread.id);
+          }}
+          onKeyDown={(event) => {
+            if (checkable && event.key === "x" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+              event.preventDefault();
+              onCheck(item.thread.id, event.shiftKey);
+            }
+          }}
           className={cn(
-            "grid w-full cursor-pointer grid-cols-[2rem_minmax(0,1fr)] items-center gap-x-3 rounded-xl px-2.5 py-2.5 text-left",
+            "grid w-full cursor-pointer items-center gap-x-3 rounded-xl px-2.5 py-2.5 text-left",
+            ticking ? "grid-cols-[1rem_2rem_minmax(0,1fr)]" : "grid-cols-[2rem_minmax(0,1fr)]",
             "transition-colors duration-150 hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
             selected && "bg-state-active hover:bg-state-active",
+            checked && CHECKED_ROW,
           )}
         >
+          {ticking ? (
+            <span
+              aria-hidden
+              className={cn(
+                "flex size-4 items-center justify-center rounded-[5px] border transition-colors duration-150",
+                checked
+                  ? "border-transparent bg-[var(--timeline-accent)] text-background"
+                  : "border-muted-foreground/40 text-transparent group-hover/row:border-muted-foreground/70",
+              )}
+            >
+              <Icon name="Check" className="size-3" />
+            </span>
+          ) : null}
           <Tile item={item} />
           <span className="min-w-0">
             <span className="flex items-baseline gap-2">
@@ -270,7 +322,7 @@ const InboxRow = memo(function InboxRow({
               <span
                 className={cn(
                   "shrink-0 text-[11px] tabular-nums text-muted-foreground",
-                  archive && "pointer-fine:group-focus-within/row:invisible pointer-fine:group-hover/row:invisible",
+                  archive && !ticking && "pointer-fine:group-focus-within/row:invisible pointer-fine:group-hover/row:invisible",
                 )}
               >
                 {relativeTime(item.sortAt, now)}
@@ -303,8 +355,8 @@ const InboxRow = memo(function InboxRow({
           </span>
         </button>
       </ThreadActionsContextMenu>
-      {/* Over the row's time, on hover: a sibling of the row's button, since buttons can't nest. */}
-      {archive ? (
+      {/* Over the row's time, on hover: a sibling of the row's button, since buttons can't nest. Not while ticking, where it would archive just this one. */}
+      {archive && !ticking ? (
         <button
           type="button"
           onClick={() => void archive.run()}
@@ -647,6 +699,14 @@ const WorkstreamRow = memo(function WorkstreamRow({
   );
 });
 
+/** What the rows need to be ticked: who is, how to tick, and what a ticked row's menu does to them all. */
+export interface RowSelection {
+  ids: ReadonlySet<string>;
+  onCheck: (threadId: string, range: boolean) => void;
+  bulkThreads: readonly PluginThreadActionTarget[];
+  inline: readonly PluginThreadActionsInlineItem[];
+}
+
 /** A list of inbox rows: threads, and in the workstream layout, whole workstreams. */
 export function InboxRows({
   rows,
@@ -663,6 +723,7 @@ export function InboxRows({
   onSetPinned,
   onRenameWorkstream,
   onDeleteWorkstream,
+  selection,
 }: {
   rows: readonly StatusRow[];
   label: string;
@@ -682,6 +743,8 @@ export function InboxRows({
   onSetPinned?: (sectionId: string, pinned: boolean) => void;
   onRenameWorkstream?: (sectionId: string, name: string) => Promise<unknown>;
   onDeleteWorkstream?: (sectionId: string) => Promise<unknown>;
+  /** Tick rows for a bulk action; omit where that isn't offered. */
+  selection?: RowSelection;
 }) {
   return (
     <ul role="listbox" aria-label={label} className="flex flex-col gap-0.5 px-2">
@@ -709,6 +772,11 @@ export function InboxRows({
             workstream={row.item.thread.sectionId ? workstreamName?.get(row.item.thread.sectionId) : undefined}
             onSelect={onSelect}
             onSetDone={onSetDone}
+            checked={!!selection?.ids.has(row.item.thread.id)}
+            selecting={!!selection && selection.ids.size > 0}
+            onCheck={selection?.onCheck}
+            bulkThreads={selection?.bulkThreads}
+            bulkInline={selection?.inline}
           />
         ),
       )}
@@ -946,6 +1014,8 @@ function NewWorkstream({ onCreate }: { onCreate: (name: string) => Promise<unkno
   );
 }
 
+const NO_WORKSTREAM = "inbox:none";
+
 export const InboxPane = forwardRef<
   HTMLDivElement,
   {
@@ -1009,6 +1079,7 @@ export const InboxPane = forwardRef<
       label={label}
       selectedId={selectedId}
       openWorkstreamId={props.openWorkstreamId}
+      selection={selection}
       now={now}
       projectName={projectName}
       providerById={providerById}
@@ -1036,8 +1107,96 @@ export const InboxPane = forwardRef<
   const needs = items.filter((i) => i.group === "needs-you").length;
   const filtering = query.trim().length > 0 || props.projectFilter !== null;
 
+  // Rows ticked for a bulk action. Only rows you can see are ticked: what is
+  // hidden (a collapsed section, a filter) or archived drops out of the selection.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const anchor = useRef<string | null>(null);
+  const searching = query.trim().length > 0;
+  const tickable = new Map<string, string[]>();
+  if (props.pinned.length > 0 && (searching || !props.pinnedCollapsed)) tickable.set("pinned", selectableIds(props.pinned));
+  for (const group of GROUPS) {
+    if (group.id === "archived" || (!searching && props.collapsedGroups.includes(group.id))) continue;
+    tickable.set(group.id, selectableIds(byWorkstream ? props.workstreamSections[group.id as Status] : threadRows(byGroup[group.id])));
+  }
+  const order = [...tickable.values()].flat();
+  const orderKey = order.join(",");
+  const orderRef = useRef(order);
+  orderRef.current = order;
+  useEffect(() => setSelected((prev) => pruneSelection(prev, new Set(orderRef.current))), [orderKey]);
+  const check = useCallback((id: string, range: boolean) => {
+    const from = anchor.current;
+    anchor.current = id;
+    setSelected((prev) => tick(prev, orderRef.current, from, id, range));
+  }, []);
+  const clear = useCallback(() => setSelected(new Set()), []);
+  const itemById = useMemo(() => new Map(items.map((i) => [i.thread.id, i])), [items]);
+  const ticked = useMemo(
+    () => order.filter((id) => selected.has(id)).map((id) => itemById.get(id)!),
+    [selected, orderKey, itemById], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // A ticked row's right-click menu gets bb's own batch actions (Archive, Delete, Mark read, Pin) plus these.
+  const bulk = useBulkActions(ticked, props.onSetDone, clear);
+  const { toClose, toReopen, setDone: setDoneAll, move: moveAll } = bulk;
+  const inline = useMemo<PluginThreadActionsInlineItem[]>(
+    () => [
+      ...(toClose.length > 0
+        ? [{ key: "inbox-done", group: "1_state", action: { label: `Mark ${toClose.length} done`, icon: "Check", run: () => setDoneAll(toClose, true) } }]
+        : []),
+      ...(toReopen.length > 0
+        ? [{ key: "inbox-reopen", group: "1_state", action: { label: `Reopen ${toReopen.length}`, icon: "Inbox", run: () => setDoneAll(toReopen, false) } }]
+        : []),
+      {
+        key: "inbox-move",
+        group: "2_organize",
+        action: {
+          label: "Move to workstream",
+          icon: "Layers",
+          choices: {
+            items: [
+              ...props.workstreamOptions.map((w) => ({ id: w.id, label: w.name })),
+              { id: NO_WORKSTREAM, label: "No workstream" },
+            ],
+          },
+          run: ({ value }) => moveAll(value === NO_WORKSTREAM || !value ? null : value),
+        },
+      },
+      { key: "inbox-clear", group: "1_state", action: { label: "Clear selection", icon: "X", run: clear } },
+    ],
+    [toClose, toReopen, setDoneAll, moveAll, clear, props.workstreamOptions],
+  );
+  const selection = useMemo<RowSelection>(
+    () => ({ ids: selected, onCheck: check, bulkThreads: ticked.map((i) => actionTarget(i.thread)), inline }),
+    [selected, check, ticked, inline],
+  );
+  const selectAll = (key: string, title: string) => {
+    const ids = tickable.get(key);
+    if (selected.size === 0 || !ids || ids.length === 0) return undefined;
+    const all = selectionState(ids, selected) === "all";
+    return (
+      <button
+        type="button"
+        aria-label={`${all ? "Deselect" : "Select"} all in ${title}`}
+        onClick={() => setSelected((prev) => setMany(prev, ids, !all))}
+        className={cn(headerButton, "text-muted-foreground")}
+      >
+        {all ? "Deselect all" : "Select all"}
+      </button>
+    );
+  };
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      className="flex h-full min-h-0 flex-col"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || selected.size === 0 || event.target instanceof HTMLInputElement) return;
+        // React bubbles keys from portals, such as an open right-click menu, through here too: Esc there only closes the menu.
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        // Clear the selection before the page's own Escape (close the open thread) sees it.
+        event.preventDefault();
+        event.stopPropagation();
+        clear();
+      }}
+    >
       <header className={cn("flex items-center gap-2 px-4 pb-2.5 pt-3.5", props.narrow && "px-3 pt-1.5")}>
         <h1 className="text-[15px] font-semibold">Inbox</h1>
         {needs > 0 ? (
@@ -1127,6 +1286,7 @@ export const InboxPane = forwardRef<
             count={props.pinned.length}
             collapsed={!query.trim() && props.pinnedCollapsed}
             onToggle={props.onTogglePinned}
+            aside={selectAll("pinned", "Pinned")}
           >
             {rows(props.pinned, "Pinned")}
           </Section>
@@ -1148,6 +1308,7 @@ export const InboxPane = forwardRef<
                   count={list.length}
                   collapsed={!query.trim() && props.collapsedGroups.includes(group.id)}
                   onToggle={() => props.onToggleGroup(group.id)}
+                  aside={selectAll(group.id, group.title)}
                 >
                   {list.length === 0 ? (
                     <p className="px-5 pb-2 pt-0.5 text-xs text-muted-foreground/80">{props.loading ? "Loading…" : group.empty}</p>
@@ -1202,6 +1363,7 @@ export const InboxPane = forwardRef<
                 more={group.id === "archived" && !!props.archivedMore}
                 collapsed={collapsed}
                 onToggle={() => props.onToggleGroup(group.id)}
+                aside={selectAll(group.id, group.title)}
               >
                 {list.length === 0 ? (
                   <p className="px-5 pb-2 pt-0.5 text-xs text-muted-foreground/80">
@@ -1225,6 +1387,9 @@ export const InboxPane = forwardRef<
           })
         )}
       </div>
+      {selected.size > 0 ? (
+        <SelectionBar ticked={ticked} actions={bulk} workstreamOptions={props.workstreamOptions} onClear={clear} />
+      ) : null}
     </div>
   );
 });
