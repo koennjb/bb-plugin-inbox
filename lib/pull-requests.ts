@@ -3,7 +3,8 @@
 // id. The schemas below mirror only the fields this list draws and stay loose
 // so new upstream fields don't break parsing.
 import { z } from "zod";
-import { experimental_useRpcKeyedQuery as useRpcKeyedQuery } from "@get-bb/plugin-sdk/app";
+import { experimental_useRpcKeyedQuery as useRpcKeyedQuery, useRealtime } from "@get-bb/plugin-sdk/app";
+import { PRS_CHANGED, prsChangedSchema } from "./contract";
 
 const pullRequestSchema = z.looseObject({
   number: z.number(),
@@ -35,12 +36,17 @@ const MAX_KEYS = 200;
 /** PRs by environment id, for the given environments (most important first). */
 export function usePullRequests(environmentIds: readonly string[]): ReadonlyMap<string, PullRequest> {
   const keys = environmentIds.slice(0, MAX_KEYS);
-  const { data } = useRpcKeyedQuery({
+  const { data, refetchKeys } = useRpcKeyedQuery({
     pluginId: "bb--github-pr-status",
     contract,
     method: "pullRequests",
     keys,
     enabled: keys.length > 0,
+  });
+  // A refresh re-read these rows on the server; this view's cached copy doesn't know yet.
+  useRealtime(PRS_CHANGED, (payload) => {
+    const refreshed = prsChangedSchema.safeParse(payload);
+    if (refreshed.success) void refetchKeys(refreshed.data.environmentIds.filter((id) => keys.includes(id)));
   });
   const result = new Map<string, PullRequest>();
   if (data) {

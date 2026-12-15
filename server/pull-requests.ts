@@ -171,8 +171,8 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
     },
     /**
      * Ask GitHub now, past the caches: you asked to refresh these threads.
-     * Rescans them for PRs opened since, re-reads each PR (joining a read
-     * already in flight), then tells every open view to refetch.
+     * Rescans them for PRs opened since and re-reads each PR (joining a read
+     * already in flight). The caller tells open views to refetch.
      */
     async refresh(threadIds: readonly string[]) {
       await load();
@@ -180,7 +180,6 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
       await Promise.all(ids.map((id) => scan(id).catch(() => false)));
       const urls = new Set(ids.flatMap((id) => scans.get(id)?.urls ?? []));
       await Promise.all([...urls].map((url) => status(url, true)));
-      onChange();
     },
     /** PRs per thread, for the threads asked about (unscanned ones are scanned now). */
     async forThreads(threadIds: readonly string[]): Promise<Record<string, ThreadPullRequest[]>> {

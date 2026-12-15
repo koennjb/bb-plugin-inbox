@@ -115,7 +115,7 @@ export const rpcContract = defineRpcContract({
   /**
    * Re-read these threads' PRs on GitHub now, past every cache: ours (by
    * thread) and bb's PR Status plugin (by environment). Resolves once both are
-   * current; open views update through PRS_CHANGED and bb's own query.
+   * current, then publishes PRS_CHANGED with the environments.
    */
   refreshPullRequests: {
     input: z.object({ threadIds: z.array(z.string()).max(300), environmentIds: z.array(z.string()).max(300) }),
@@ -152,4 +152,6 @@ export const rpcContract = defineRpcContract({
 
 export const ROUTES_CHANGED = "routes-changed";
 export const CONFIG_CHANGED = "config-changed";
+/** Payload: null, or after a refresh `{ environmentIds }` whose bb PR rows were re-read. */
 export const PRS_CHANGED = "prs-changed";
+export const prsChangedSchema = z.object({ environmentIds: z.array(z.string()) });

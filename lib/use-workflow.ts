@@ -158,8 +158,7 @@ function useThreadPullRequests(threadIds: readonly string[]): ReadonlyMap<string
 
 /**
  * Re-read a thread tree's PRs on GitHub now, past the caches above and bb's.
- * Resolves once they're current; open views update through PRS_CHANGED and
- * bb's own PR query.
+ * Resolves once the server has them; open views then refetch on PRS_CHANGED.
  */
 export function useRefreshPullRequests() {
   const rpc = useRpc<typeof rpcContract>();

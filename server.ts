@@ -285,6 +285,8 @@ export default async function plugin(bb: BbPluginApi) {
             .catch((cause) => bb.log.warn(`refresh PR of ${environmentId}: ${cause}`)),
         ),
       ]);
+      // Open views hold their own copy of bb's rows: name the environments so they read them again.
+      bb.realtime.publish(PRS_CHANGED, { environmentIds });
       return { ok: true as const };
     },
     models: async ({ threadIds }) => {
