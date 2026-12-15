@@ -25,7 +25,7 @@ import { DispatcherSettings, SidebarInboxSettings } from "@/components/workflow/
 import { ThreadPanel } from "@/components/workflow/thread-panel";
 import { THREADS_TAB } from "@/lib/panel";
 import type { Group, InboxItem } from "@/lib/inbox";
-import { isTyping, useInbox, useInboxList, useNow, usePersistentState, workstreamPaneProps } from "@/lib/use-workflow";
+import { isTyping, useInbox, useRefreshPullRequests, useInboxList, useNow, usePersistentState, workstreamPaneProps } from "@/lib/use-workflow";
 import { ComposeView } from "@/components/workflow/compose";
 import { Detail } from "@/components/workflow/detail";
 import { SidebarInbox } from "@/components/workflow/sidebar-inbox";
@@ -258,6 +258,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
     requestAnimationFrame(() => searchRef.current?.focus());
   };
 
+  const refreshPrs = useRefreshPullRequests();
   useWorkflowCommands({
     "new-task": compose,
     "mark-done": () => {
@@ -268,6 +269,9 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
     close: compose,
     next: () => move(1, { focus: false }),
     previous: () => move(-1, { focus: false }),
+    "refresh-prs": () => {
+      if (selected) void refreshPrs([selected.thread, ...selected.descendants]).catch(() => {});
+    },
   });
 
   // Only what has to be local: moving through the list while it has focus, and Esc.

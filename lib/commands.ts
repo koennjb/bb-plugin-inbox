@@ -5,7 +5,7 @@
 import { useEffect, useRef } from "react";
 import type { PluginAppBuilder, PluginCommandShortcut } from "@get-bb/plugin-sdk/app";
 
-export type WorkflowCommand = "new-task" | "mark-done" | "toggle-inbox" | "search" | "close" | "next" | "previous";
+export type WorkflowCommand = "new-task" | "mark-done" | "toggle-inbox" | "search" | "close" | "next" | "previous" | "refresh-prs";
 
 const bus = new EventTarget();
 let openPages = 0;
@@ -18,6 +18,7 @@ const COMMANDS: ReadonlyArray<{ id: WorkflowCommand; title: string; shortcut?: P
   { id: "next", title: "Inbox: Next item in inbox", shortcut: { key: "j", mod: true, alt: true } },
   { id: "previous", title: "Inbox: Previous item in inbox", shortcut: { key: "k", mod: true, alt: true } },
   { id: "close", title: "Inbox: Close thread and go to New task" },
+  { id: "refresh-prs", title: "Inbox: Refresh pull requests of selected item" },
 ];
 
 export function registerWorkflowCommands(app: PluginAppBuilder) {

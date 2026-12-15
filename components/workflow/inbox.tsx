@@ -44,7 +44,7 @@ import type { Group, InboxItem, Reason } from "@/lib/inbox";
 import { isPinnedItem } from "@/lib/pins";
 import { isSelectable, pruneSelection, selectableIds, selectionState, setMany, tick } from "@/lib/selection";
 import type { PullRequest } from "@/lib/pull-requests";
-import { relativeTime, type InboxLayout } from "@/lib/use-workflow";
+import { relativeTime, useRefreshPullRequests, type InboxLayout } from "@/lib/use-workflow";
 import { workstreamKey } from "@/lib/view";
 import { renamedLabel, statusOf, threadRows, workstreamRowKey, type Status, type StatusRow, type Workstream } from "@/lib/workstreams";
 import { byWake, formatWake } from "@/lib/snooze";
@@ -88,6 +88,8 @@ const tint = (color: string) => `color-mix(in oklab, var(${color}) 16%, transpar
 
 export const PR_STATE: Record<string, { label: string; color: string; icon: string }> = {
   open: { label: "Open", color: "--success", icon: "GitPullRequest" },
+  // On its way in, like a running thread: nothing for you to do.
+  queued: { label: "Queued", color: "--timeline-accent", icon: "GitMerge" },
   draft: { label: "Draft", color: "--muted-foreground", icon: "GitPullRequestDraft" },
   merged: { label: "Merged", color: "--pr-merged", icon: "GitMerge" },
   closed: { label: "Closed", color: "--destructive-text", icon: "GitPullRequestClosed" },
@@ -161,6 +163,23 @@ export function PrBadge({ pr, className }: { pr: PullRequest; className?: string
  * a dot per PR in its state's color, tinted by the most relevant one; the
  * tooltip lists them all.
  */
+/** Re-reads PRs on GitHub now; spins while it does. */
+export function RefreshPrsButton({ refreshing, onRefresh, label }: { refreshing: boolean; onRefresh: () => void; label?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onRefresh}
+      disabled={refreshing}
+      aria-label="Refresh pull requests"
+      title="Check GitHub for the latest PR status"
+      className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent"
+    >
+      <Icon name="inbox/refresh" className={cn("size-3", refreshing && "animate-spin")} />
+      {label ? (refreshing ? "Refreshing…" : "Refresh") : null}
+    </button>
+  );
+}
+
 export function PrSummary({ prs, className }: { prs: readonly PullRequest[]; className?: string }) {
   const first = prs[0];
   if (!first) return null;
@@ -266,6 +285,8 @@ const InboxRow = memo(function InboxRow({
   const wakesAt = item.reason.kind === "snoozed" ? item.reason.until : null;
   const fresh = item.group === "needs-you" && (item.thread.isUnread || item.thread.hasPendingInteraction);
   const archive = useArchiveAction(item.thread);
+  const tree = useMemo(() => [item.thread, ...item.descendants], [item]);
+  const refreshPrs = useRefreshPullRequests();
   const doneAction = item.group === "done"
     ? { label: "Reopen", icon: "Inbox", run: () => onSetDone(item, false) }
     : item.group === "needs-you"
@@ -277,6 +298,9 @@ const InboxRow = memo(function InboxRow({
         ...(checkable ? [{ key: "inbox-select", group: "0_select", action: { label: "Select more", icon: "ListChecks", run: () => onCheck(item.thread.id, false) } }] : []),
         ...(doneAction ? [{ key: "workflow-done", group: "1_state", action: doneAction }] : []),
         ...snooze.inline,
+        ...(item.prs.length
+          ? [{ key: "inbox-refresh-prs", group: "2_pr", action: { label: "Refresh pull requests", icon: "inbox/refresh", run: () => void refreshPrs(tree).catch(() => {}) } }]
+          : []),
       ];
   return (
     <li role="presentation" className="group/row relative">
@@ -359,7 +383,7 @@ const InboxRow = memo(function InboxRow({
                 </span>
               ) : null}
               {item.prs.length ? (
-                <PrHoverCard prs={item.prs}>
+                <PrHoverCard prs={item.prs} tree={tree}>
                   <PrSummary prs={item.prs} />
                 </PrHoverCard>
               ) : null}

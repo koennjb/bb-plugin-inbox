@@ -2,6 +2,7 @@
 // the derived inbox. Plus a couple of small UI helpers.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  type PluginSidebarThread,
   experimental_useSidebarThreads as useSidebarThreads,
   useRealtime,
   useRpc,
@@ -20,7 +21,7 @@ import {
   type ThreadPullRequest,
   type rpcContract,
 } from "./contract";
-import { buildInbox, buildLineage, treePullRequests, type Group, type InboxItem } from "./inbox";
+import { buildInbox, buildLineage, prRefreshTargets, treePullRequests, type Group, type InboxItem } from "./inbox";
 import { buildWorkstreams, statusSections, threadRows, workstreamRowKey, type Status, type Workstream, type Workstreams } from "./workstreams";
 import { isPinnedItem, pinnedItems, pinWorkstreams } from "./pins";
 import { usePullRequests } from "./pull-requests";
@@ -153,6 +154,32 @@ function useThreadPullRequests(threadIds: readonly string[]): ReadonlyMap<string
   }, [refetch]);
   useRealtime(PRS_CHANGED, refetch);
   return byThread;
+}
+
+/**
+ * Re-read a thread tree's PRs on GitHub now, past the caches above and bb's.
+ * Resolves once the server has them; open views then refetch on PRS_CHANGED.
+ */
+export function useRefreshPullRequests() {
+  const rpc = useRpc<typeof rpcContract>();
+  return useCallback(
+    (tree: readonly PluginSidebarThread[]) => rpc.call("refreshPullRequests", prRefreshTargets(tree.slice(0, MAX_PR_THREADS))),
+    [rpc],
+  );
+}
+
+/** A refresh with its own in-progress flag, for a button. */
+export function useRefreshButton(tree: readonly PluginSidebarThread[]) {
+  const refresh = useRefreshPullRequests();
+  const [refreshing, setRefreshing] = useState(false);
+  const run = useCallback(() => {
+    setRefreshing(true);
+    refresh(tree).then(
+      () => setRefreshing(false),
+      () => setRefreshing(false),
+    );
+  }, [refresh, tree]);
+  return { refreshing, refresh: run };
 }
 
 const MODEL_POLL_MS = 60_000;

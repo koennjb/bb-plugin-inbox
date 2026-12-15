@@ -98,7 +98,12 @@ export interface PullRequestSources {
   byThread: ReadonlyMap<string, readonly PullRequest[]>;
 }
 
-const PR_RANK: Record<string, number> = { open: 0, draft: 1, merged: 2, closed: 3 };
+const PR_RANK: Record<string, number> = { open: 0, queued: 1, draft: 2, merged: 3, closed: 4 };
+
+/** bb marks a PR in a merge queue with a flag beside "open"; ours says "queued". Same state either way. */
+export function withQueue(pr: PullRequest): PullRequest {
+  return pr.state === "open" && pr.inMergeQueue ? { ...pr, state: "queued" } : pr;
+}
 
 /** Every PR in a tree, once each: ready for review first, then drafts, then settled ones, newest first within each. */
 export function treePullRequests(tree: readonly PluginSidebarThread[], sources: PullRequestSources): PullRequest[] {
@@ -107,9 +112,19 @@ export function treePullRequests(tree: readonly PluginSidebarThread[], sources: 
     for (const pr of sources.byThread.get(t.id) ?? []) byUrl.set(pr.url, pr);
     // bb's own read is fresher for its environment's PR.
     const env = t.environment?.id ? sources.byEnvironment.get(t.environment.id) : undefined;
-    if (env) byUrl.set(env.url, { ...byUrl.get(env.url), ...env });
+    if (env) byUrl.set(env.url, withQueue({ ...byUrl.get(env.url), ...env }));
   }
-  return [...byUrl.values()].sort((a, b) => (PR_RANK[a.state] ?? 4) - (PR_RANK[b.state] ?? 4) || b.number - a.number);
+  return [...byUrl.values()].sort((a, b) => (PR_RANK[a.state] ?? 5) - (PR_RANK[b.state] ?? 5) || b.number - a.number);
+}
+
+/**
+ * What to re-read when you refresh a tree's PRs: every thread (for the PRs it
+ * opened) and each environment once (for bb's PR on its current branch).
+ */
+export function prRefreshTargets(tree: readonly PluginSidebarThread[]): { threadIds: string[]; environmentIds: string[] } {
+  const environmentIds = new Set<string>();
+  for (const t of tree) if (t.environment?.id) environmentIds.add(t.environment.id);
+  return { threadIds: tree.map((t) => t.id), environmentIds: [...environmentIds] };
 }
 
 export function buildInbox(

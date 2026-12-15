@@ -269,6 +269,26 @@ export default async function plugin(bb: BbPluginApi) {
       dispatcher: { providerId: current.providerId, model: current.model },
     }),
     pullRequests: async ({ threadIds }) => pullRequests.forThreads(threadIds),
+    refreshPullRequests: async ({ threadIds, environmentIds }) => {
+      await Promise.all([
+        pullRequests.refresh(threadIds),
+        // bb's PR Status plugin caches a merged PR for an hour; its `refresh` re-reads one environment's PR now.
+        ...environmentIds.map((environmentId) =>
+          bb.sdk.plugins
+            .callRpc({
+              pluginId: "bb--github-pr-status",
+              method: "refresh",
+              input: { environmentId },
+              outputSchema: z.unknown(),
+              signal: AbortSignal.timeout(20_000),
+            })
+            .catch((cause) => bb.log.warn(`refresh PR of ${environmentId}: ${cause}`)),
+        ),
+      ]);
+      // Open views hold their own copy of bb's rows: name the environments so they read them again.
+      bb.realtime.publish(PRS_CHANGED, { environmentIds });
+      return { ok: true as const };
+    },
     models: async ({ threadIds }) => {
       const out: Record<string, string> = {};
       await Promise.all(

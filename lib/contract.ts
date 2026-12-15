@@ -16,7 +16,7 @@ export type DispatcherConfig = z.infer<typeof dispatcherConfigSchema>;
 export const threadPullRequestSchema = z.object({
   number: z.number(),
   title: z.string(),
-  /** "open" | "draft" | "merged" | "closed" */
+  /** "open" | "queued" (in a merge queue) | "draft" | "merged" | "closed" */
   state: z.string(),
   url: z.string(),
   /** owner/name */
@@ -112,6 +112,15 @@ export const rpcContract = defineRpcContract({
     input: z.object({ threadIds: z.array(z.string()).max(300) }),
     output: z.record(z.string(), z.array(threadPullRequestSchema)),
   },
+  /**
+   * Re-read these threads' PRs on GitHub now, past every cache: ours (by
+   * thread) and bb's PR Status plugin (by environment). Resolves once both are
+   * current, then publishes PRS_CHANGED with the environments.
+   */
+  refreshPullRequests: {
+    input: z.object({ threadIds: z.array(z.string()).max(300), environmentIds: z.array(z.string()).max(300) }),
+    output: z.object({ ok: z.literal(true) }),
+  },
   /** The model each thread runs on now (its resolved execution options). Threads with none are left out. */
   models: {
     input: z.object({ threadIds: z.array(z.string()).max(200) }),
@@ -143,4 +152,6 @@ export const rpcContract = defineRpcContract({
 
 export const ROUTES_CHANGED = "routes-changed";
 export const CONFIG_CHANGED = "config-changed";
+/** Payload: null, or after a refresh `{ environmentIds }` whose bb PR rows were re-read. */
 export const PRS_CHANGED = "prs-changed";
+export const prsChangedSchema = z.object({ environmentIds: z.array(z.string()) });

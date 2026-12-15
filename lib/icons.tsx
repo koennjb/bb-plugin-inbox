@@ -26,6 +26,7 @@ export const ICON = {
   arrowRight: "inbox/arrow-right",
   panelRight: "inbox/panel-right",
   tree: "inbox/tree",
+  refresh: "inbox/refresh",
 } as const;
 
 export function registerWorkflowIcons(app: PluginAppBuilder) {
@@ -40,6 +41,15 @@ export function registerWorkflowIcons(app: PluginAppBuilder) {
   app.experimental_icons.register({
     name: ICON.tree,
     component: svg(["M21 12h-8", "M21 6H8", "M21 18h-8", "M3 6v4c0 1.1.9 2 2 2h3", "M3 10v6c0 1.1.9 2 2 2h3"]),
+  });
+  app.experimental_icons.register({
+    name: ICON.refresh,
+    component: svg([
+      "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
+      "M21 3v5h-5",
+      "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
+      "M8 16H3v5",
+    ]),
   });
   app.experimental_icons.register({
     name: ICON.panelRight,
