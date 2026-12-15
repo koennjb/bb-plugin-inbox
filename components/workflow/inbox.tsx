@@ -88,6 +88,8 @@ const tint = (color: string) => `color-mix(in oklab, var(${color}) 16%, transpar
 
 export const PR_STATE: Record<string, { label: string; color: string; icon: string }> = {
   open: { label: "Open", color: "--success", icon: "GitPullRequest" },
+  // On its way in, like a running thread: nothing for you to do.
+  queued: { label: "Queued", color: "--timeline-accent", icon: "GitMerge" },
   draft: { label: "Draft", color: "--muted-foreground", icon: "GitPullRequestDraft" },
   merged: { label: "Merged", color: "--pr-merged", icon: "GitMerge" },
   closed: { label: "Closed", color: "--destructive-text", icon: "GitPullRequestClosed" },

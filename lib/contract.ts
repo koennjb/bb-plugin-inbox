@@ -16,7 +16,7 @@ export type DispatcherConfig = z.infer<typeof dispatcherConfigSchema>;
 export const threadPullRequestSchema = z.object({
   number: z.number(),
   title: z.string(),
-  /** "open" | "draft" | "merged" | "closed" */
+  /** "open" | "queued" (in a merge queue) | "draft" | "merged" | "closed" */
   state: z.string(),
   url: z.string(),
   /** owner/name */

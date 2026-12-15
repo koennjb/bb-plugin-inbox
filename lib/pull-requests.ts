@@ -10,6 +10,8 @@ const pullRequestSchema = z.looseObject({
   number: z.number(),
   title: z.string(),
   state: z.string(), // "draft" | "open" | "merged" | "closed"
+  /** bb's: an open PR waiting in a merge queue. */
+  inMergeQueue: z.boolean().nullable().optional(),
   url: z.string(),
   additions: z.number().optional(),
   deletions: z.number().optional(),

@@ -26,6 +26,11 @@ const MAX_PAGES = 300;
 /** How long a PR's state is trusted before asking GitHub again. */
 const FRESH_MS = 60_000;
 const SETTLED_FRESH_MS = 30 * 60_000;
+const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { number title state isDraft isInMergeQueue url additions deletions }
+  }
+}`;
 
 const scanSchema = z.object({
   seq: z.number(),
@@ -125,9 +130,23 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
     return once(`pr:${url}`, async () => {
       const [, owner, name, number] = url.match(/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/) ?? [];
       try {
+        // GraphQL, since only it says whether a PR is in a merge queue.
         const { stdout } = await run(
           "gh",
-          ["api", `repos/${owner}/${name}/pulls/${number}`, "--jq", "{number,title,state,draft,merged_at,html_url,additions,deletions}"],
+          [
+            "api",
+            "graphql",
+            "-f",
+            `query=${PR_QUERY}`,
+            "-f",
+            `owner=${owner}`,
+            "-f",
+            `name=${name}`,
+            "-F",
+            `number=${number}`,
+            "--jq",
+            ".data.repository.pullRequest",
+          ],
           {
             timeout: 15_000,
             env: { ...process.env, PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin:/usr/bin` },
@@ -136,18 +155,27 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
         const raw = JSON.parse(stdout) as {
           number: number;
           title: string;
-          state: string;
-          draft: boolean;
-          merged_at: string | null;
-          html_url: string;
+          state: "OPEN" | "CLOSED" | "MERGED";
+          isDraft: boolean;
+          isInMergeQueue: boolean;
+          url: string;
           additions?: number;
           deletions?: number;
         };
         const pr: ThreadPullRequest = {
           number: raw.number,
           title: raw.title,
-          state: raw.merged_at ? "merged" : raw.state === "closed" ? "closed" : raw.draft ? "draft" : "open",
-          url: raw.html_url,
+          state:
+            raw.state === "MERGED"
+              ? "merged"
+              : raw.state === "CLOSED"
+                ? "closed"
+                : raw.isDraft
+                  ? "draft"
+                  : raw.isInMergeQueue
+                    ? "queued"
+                    : "open",
+          url: raw.url,
           repo: `${owner}/${name}`,
           // RPC results can't carry undefined: leave out what GitHub didn't say.
           ...(typeof raw.additions === "number" ? { additions: raw.additions } : {}),

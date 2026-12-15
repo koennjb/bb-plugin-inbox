@@ -45,7 +45,9 @@ before your first task. PR status needs the `gh` CLI, signed in.
   range. The bar at the bottom marks them done, archives them, or under **…**
   reopens, moves them to a workstream, marks them read, pins or deletes them.
   Right-clicking a ticked row offers the same. Esc clears the selection.
-- **Pull requests**: each row shows the PRs its thread opened and their state.
+- **Pull requests**: each row shows the PRs its thread opened and their state
+  (open, queued in a merge queue, draft, merged or closed). A queued PR isn't
+  counted as ready for review.
   States are cached (a minute for open PRs, longer for merged or closed ones),
   so to check GitHub now, click **Refresh** in the card you get when hovering
   a row's PRs, use the refresh button on a thread's Pull requests card, or
