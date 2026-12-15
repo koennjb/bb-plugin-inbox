@@ -112,6 +112,15 @@ export const rpcContract = defineRpcContract({
     input: z.object({ threadIds: z.array(z.string()).max(300) }),
     output: z.record(z.string(), z.array(threadPullRequestSchema)),
   },
+  /**
+   * Re-read these threads' PRs on GitHub now, past every cache: ours (by
+   * thread) and bb's PR Status plugin (by environment). Resolves once both are
+   * current; open views update through PRS_CHANGED and bb's own query.
+   */
+  refreshPullRequests: {
+    input: z.object({ threadIds: z.array(z.string()).max(300), environmentIds: z.array(z.string()).max(300) }),
+    output: z.object({ ok: z.literal(true) }),
+  },
   /** The model each thread runs on now (its resolved execution options). Threads with none are left out. */
   models: {
     input: z.object({ threadIds: z.array(z.string()).max(200) }),

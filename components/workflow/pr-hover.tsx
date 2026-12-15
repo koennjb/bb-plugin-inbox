@@ -7,8 +7,10 @@ import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { usePointerCoarse } from "@/components/ui/hooks/use-pointer-coarse";
+import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { PullRequest } from "@/lib/pull-requests";
-import { prState, PrStateIcon } from "./inbox";
+import { useRefreshButton } from "@/lib/use-workflow";
+import { prState, PrStateIcon, RefreshPrsButton } from "./inbox";
 
 const OPEN_DELAY = 300;
 const CLOSE_DELAY = 150;
@@ -18,7 +20,17 @@ const GAP = 6;
 /** "owner/name" from a PR URL. */
 const repoOf = (url: string) => url.match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\//)?.[1] ?? "";
 
-export function PrHoverCard({ prs, children }: { prs: readonly PullRequest[]; children: ReactNode }) {
+export function PrHoverCard({
+  prs,
+  tree,
+  children,
+}: {
+  prs: readonly PullRequest[];
+  /** The threads these PRs came from, for the refresh button. */
+  tree: readonly PluginSidebarThread[];
+  children: ReactNode;
+}) {
+  const { refreshing, refresh } = useRefreshButton(tree);
   // Touch screens have no hover, and a tap on the row opens the thread, which lists them.
   const touch = usePointerCoarse();
   const anchor = useRef<HTMLSpanElement>(null);
@@ -36,7 +48,7 @@ export function PrHoverCard({ prs, children }: { prs: readonly PullRequest[]; ch
   useLayoutEffect(() => {
     if (!open || !anchor.current) return;
     const r = anchor.current.getBoundingClientRect();
-    const height = 16 + prs.length * 52;
+    const height = 44 + prs.length * 52;
     const above = r.bottom + GAP + height > window.innerHeight && r.top - GAP - height > 0;
     const left = Math.max(8, Math.min(r.right - CARD_WIDTH, window.innerWidth - CARD_WIDTH - 8));
     setPos({ top: above ? r.top - GAP : r.bottom + GAP, left, above });
@@ -104,6 +116,9 @@ export function PrHoverCard({ prs, children }: { prs: readonly PullRequest[]; ch
                   </a>
                 );
               })}
+              <div className="flex justify-end border-t border-[var(--border-seam)] px-1 pt-1">
+                <RefreshPrsButton refreshing={refreshing} onRefresh={refresh} label />
+              </div>
             </div>,
             document.body,
           )

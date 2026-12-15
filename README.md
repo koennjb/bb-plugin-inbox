@@ -46,6 +46,10 @@ before your first task. PR status needs the `gh` CLI, signed in.
   reopens, moves them to a workstream, marks them read, pins or deletes them.
   Right-clicking a ticked row offers the same. Esc clears the selection.
 - **Pull requests**: each row shows the PRs its thread opened and their state.
+  States are cached (a minute for open PRs, longer for merged or closed ones),
+  so to check GitHub now, click **Refresh** in the card you get when hovering
+  a row's PRs, use the refresh button on a thread's Pull requests card, or
+  right-click the row → **Refresh pull requests**.
 - **Sidebar inbox**: the inbox can replace bb's sidebar thread list, under
   Settings → Appearance → Sidebar.
 
@@ -66,7 +70,8 @@ guidance there to match the models you use.
 | ⌘⌥B | Show or hide the inbox |
 | ⌘⌥F | Search the inbox |
 
-All are rebindable in bb's Keyboard settings.
+**Inbox: Refresh pull requests of selected item** has no default keys; bind
+one in bb's Keyboard settings. All are rebindable there.
 
 ## Develop
 

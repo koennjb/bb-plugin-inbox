@@ -112,6 +112,16 @@ export function treePullRequests(tree: readonly PluginSidebarThread[], sources: 
   return [...byUrl.values()].sort((a, b) => (PR_RANK[a.state] ?? 4) - (PR_RANK[b.state] ?? 4) || b.number - a.number);
 }
 
+/**
+ * What to re-read when you refresh a tree's PRs: every thread (for the PRs it
+ * opened) and each environment once (for bb's PR on its current branch).
+ */
+export function prRefreshTargets(tree: readonly PluginSidebarThread[]): { threadIds: string[]; environmentIds: string[] } {
+  const environmentIds = new Set<string>();
+  for (const t of tree) if (t.environment?.id) environmentIds.add(t.environment.id);
+  return { threadIds: tree.map((t) => t.id), environmentIds: [...environmentIds] };
+}
+
 export function buildInbox(
   threads: readonly PluginSidebarThread[],
   routes: readonly Route[],

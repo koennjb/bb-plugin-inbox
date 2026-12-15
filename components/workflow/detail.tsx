@@ -20,8 +20,8 @@ import { isBusy, type Group, type InboxItem, type Lineage } from "@/lib/inbox";
 import { useThreadsTab } from "@/lib/panel";
 import type { Route } from "@/lib/contract";
 import type { PullRequest } from "@/lib/pull-requests";
-import { relativeTime, useNow } from "@/lib/use-workflow";
-import { actionTarget, prState, PrStateIcon, useArchiveAction } from "./inbox";
+import { relativeTime, useNow, useRefreshButton } from "@/lib/use-workflow";
+import { actionTarget, prState, PrStateIcon, RefreshPrsButton, useArchiveAction } from "./inbox";
 import { useSnoozeMenu, type OnSnooze } from "./snooze";
 
 const STATUS: Record<Group, { label: string; dot: string; live?: boolean }> = {
@@ -117,8 +117,9 @@ function FieldLink({ children, onClick, title }: { children: ReactNode; onClick:
 const PR_PREVIEW = 3;
 
 /** The thread's PRs in a small card, one per line: state, number, title. Each opens on GitHub. */
-function PullRequestList({ prs }: { prs: readonly PullRequest[] }) {
+function PullRequestList({ prs, tree }: { prs: readonly PullRequest[]; tree: readonly PluginSidebarThread[] }) {
   const [all, setAll] = useState(false);
+  const { refreshing, refresh } = useRefreshButton(tree);
   const shown = all ? prs : prs.slice(0, PR_PREVIEW);
   return (
     <section
@@ -128,6 +129,9 @@ function PullRequestList({ prs }: { prs: readonly PullRequest[] }) {
       <h3 className="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-xs text-muted-foreground">
         Pull requests
         <span className="tabular-nums">{prs.length}</span>
+        <span className="-my-1 ml-auto">
+          <RefreshPrsButton refreshing={refreshing} onRefresh={refresh} />
+        </span>
       </h3>
       <ul className="flex flex-col px-1">
         {shown.map((pr) => {
@@ -238,6 +242,7 @@ export function Detail({
   const status = isRoot && item ? STATUS[item.group] : null;
   // The root speaks for its whole tree; a sub-thread for itself.
   const prs = isRoot && item ? item.prs : pullRequestsOf(threadId);
+  const prTree = useMemo(() => (isRoot && item ? [item.thread, ...item.descendants] : thread ? [thread] : []), [isRoot, item, thread]);
   const provider = thread ? providers.find((p) => p.id === thread.providerId) : undefined;
   const branch = thread?.environment?.branchName;
   const project = thread ? projectName.get(thread.projectId) : undefined;
@@ -314,7 +319,7 @@ export function Detail({
               </Field>
             ) : null}
           </dl>
-          {prs.length > 0 ? <PullRequestList prs={prs} /> : null}
+          {prs.length > 0 ? <PullRequestList prs={prs} tree={prTree} /> : null}
         </div>
       </div>
     </>

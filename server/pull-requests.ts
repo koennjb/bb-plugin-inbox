@@ -117,11 +117,11 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
     });
   }
 
-  /** A PR's current state from GitHub, cached. */
-  function status(url: string): Promise<ThreadPullRequest | null> {
+  /** A PR's current state from GitHub, cached unless `force`. */
+  function status(url: string, force = false): Promise<ThreadPullRequest | null> {
     const cached = states.get(url);
     const settled = cached && (cached.pr.state === "merged" || cached.pr.state === "closed");
-    if (cached && Date.now() - cached.at < (settled ? SETTLED_FRESH_MS : FRESH_MS)) return Promise.resolve(cached.pr);
+    if (!force && cached && Date.now() - cached.at < (settled ? SETTLED_FRESH_MS : FRESH_MS)) return Promise.resolve(cached.pr);
     return once(`pr:${url}`, async () => {
       const [, owner, name, number] = url.match(/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/) ?? [];
       try {
@@ -169,6 +169,19 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
     async onIdle(threadId: string) {
       if (await scan(threadId).catch(() => false)) onChange();
     },
+    /**
+     * Ask GitHub now, past the caches: you asked to refresh these threads.
+     * Rescans them for PRs opened since, re-reads each PR (joining a read
+     * already in flight), then tells every open view to refetch.
+     */
+    async refresh(threadIds: readonly string[]) {
+      await load();
+      const ids = [...new Set(threadIds)];
+      await Promise.all(ids.map((id) => scan(id).catch(() => false)));
+      const urls = new Set(ids.flatMap((id) => scans.get(id)?.urls ?? []));
+      await Promise.all([...urls].map((url) => status(url, true)));
+      onChange();
+    },
     /** PRs per thread, for the threads asked about (unscanned ones are scanned now). */
     async forThreads(threadIds: readonly string[]): Promise<Record<string, ThreadPullRequest[]>> {
       await load();
@@ -182,7 +195,7 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
         ids.map(async (id) => {
           const urls = scans.get(id)?.urls ?? [];
           if (!urls.length) return;
-          const prs = (await Promise.all(urls.map(status))).filter((pr): pr is ThreadPullRequest => pr !== null);
+          const prs = (await Promise.all(urls.map((url) => status(url)))).filter((pr): pr is ThreadPullRequest => pr !== null);
           if (prs.length) out[id] = prs;
         }),
       );
