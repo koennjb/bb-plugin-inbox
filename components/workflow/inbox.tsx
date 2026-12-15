@@ -172,7 +172,7 @@ export function RefreshPrsButton({ refreshing, onRefresh, label }: { refreshing:
       title="Check GitHub for the latest PR status"
       className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent"
     >
-      <Icon name="RefreshCw" className={cn("size-3", refreshing && "animate-spin")} />
+      <Icon name="inbox/refresh" className={cn("size-3", refreshing && "animate-spin")} />
       {label ? (refreshing ? "Refreshing…" : "Refresh") : null}
     </button>
   );
@@ -297,7 +297,7 @@ const InboxRow = memo(function InboxRow({
         ...(doneAction ? [{ key: "workflow-done", group: "1_state", action: doneAction }] : []),
         ...snooze.inline,
         ...(item.prs.length
-          ? [{ key: "inbox-refresh-prs", group: "2_pr", action: { label: "Refresh pull requests", icon: "RefreshCw", run: () => void refreshPrs(tree).catch(() => {}) } }]
+          ? [{ key: "inbox-refresh-prs", group: "2_pr", action: { label: "Refresh pull requests", icon: "inbox/refresh", run: () => void refreshPrs(tree).catch(() => {}) } }]
           : []),
       ];
   return (
