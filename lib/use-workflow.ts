@@ -254,10 +254,6 @@ export function useInbox() {
   const archivedMore = archived?.hasNextPage
     ? { loading: archived.isFetchingNextPage, load: () => void archived.fetchNextPage() }
     : null;
-  const projectOptions = useMemo(
-    () => projects.map((p) => ({ id: p.id, name: p.isPersonal ? "Personal" : p.name })),
-    [projects],
-  );
   const workstreams = useMemo(() => buildWorkstreams(items, sections, closed, notes, pinned), [items, sections, closed, notes, pinned]);
   /** Open workstreams first, for pickers. */
   const workstreamOptions = useMemo(
@@ -287,7 +283,6 @@ export function useInbox() {
     setPinned,
     items,
     routes,
-    projectOptions,
     threadById,
     lineage,
     archivedMore,
@@ -296,7 +291,6 @@ export function useInbox() {
     setSnoozed,
     dispatch,
     dispatcherLabel,
-    dispatcherModel: dispatcher,
     projectName,
     loading: status === "loading",
   };
