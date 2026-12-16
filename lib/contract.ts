@@ -2,7 +2,7 @@
 // and realtime event names. Kept free of server-only code (Node modules), so
 // the app bundle can import it.
 import { z } from "zod";
-import { defineRpcContract } from "@get-bb/plugin-sdk";
+import { defineRpcContract, type NewThreadRequest } from "@get-bb/plugin-sdk";
 
 /** The dispatcher's setup. An empty `instructions` means "use the default". */
 export const dispatcherConfigSchema = z.object({
@@ -62,28 +62,17 @@ export type SectionNote = SectionNotes[string];
 export const sectionNotesBySourceSchema = z.record(z.string(), sectionNotesSchema);
 export type SectionNotesBySource = z.infer<typeof sectionNotesBySourceSchema>;
 
-/** A file uploaded through bb's attachment pipeline (the SDK's `UploadedPromptAttachment`). */
-export const attachmentSchema = z.object({
-  type: z.enum(["localImage", "localFile"]),
-  path: z.string(),
-  name: z.string(),
-  mimeType: z.string().optional(),
-  sizeBytes: z.number().optional(),
-  sourceProjectId: z.string().optional(),
-});
-export type Attachment = z.infer<typeof attachmentSchema>;
-
-/** What the compose view sends: your words, plus an optional project and model override. */
+/**
+ * What the compose view sends: bb's new-thread composer submission, and
+ * whether the dispatcher routes it or it starts as the composer shows.
+ */
 export const dispatchInputSchema = z.object({
-  text: z.string().trim().min(1).max(20000),
-  /** A project you already know; the dispatcher still routes, but doesn't reconsider the project. */
-  projectId: z.string().optional(),
-  /** Skips the dispatcher: starts the work directly with this provider and model. */
-  override: z
-    .object({ providerId: z.string().min(1), model: z.string().min(1), reasoningLevel: z.string().nullable() })
-    .optional(),
-  /** Pasted or dropped files, already uploaded; they travel with the delegation. */
-  attachments: z.array(attachmentSchema).max(10).default([]),
+  /** "dispatch": the dispatcher picks project and model, and the composer's pickers are ignored. "start": spawn exactly what the composer shows. */
+  mode: z.enum(["dispatch", "start"]),
+  /** Validated by bb when the thread is spawned; only its shape is checked here. */
+  request: z.custom<NewThreadRequest>(
+    (value) => typeof value === "object" && value !== null && Array.isArray((value as { input?: unknown }).input),
+  ),
   /** File the work under a workstream: an existing one, or a new one by name. Without it the dispatcher decides. */
   workstream: z
     .union([z.object({ sectionId: z.string().min(1) }), z.object({ name: z.string().trim().min(1).max(200) })])

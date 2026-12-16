@@ -25,10 +25,12 @@ before your first task. PR status needs the `gh` CLI, signed in.
 
 ## How it works
 
-- **New task** (⌘⌥N): write what needs doing, optionally pick a project or
-  workstream, and paste or drop screenshots. The dispatcher routes it and hands
-  off with `bb thread spawn`. "Choose model" skips the dispatcher and starts the
-  thread directly.
+- **New task** (⌘⌥N): write what needs doing in bb's own composer, so skills,
+  @-mentions, attachments and voice work as they do in a thread, and so does any
+  composer plugin you use. Optionally pick a workstream. **Dispatch** hands it to
+  the dispatcher, which picks the project and model and hands off with
+  `bb thread spawn`; the composer's project and model pickers don't apply then.
+  **Start** skips the dispatcher and starts exactly what the composer shows.
 - **Needs you**: a thread with a question, an approval or an unread reply. It
   stays here until you reply, mark it done (⌘⌥E) or archive it. Sub-threads roll
   up under their root and never interrupt you.

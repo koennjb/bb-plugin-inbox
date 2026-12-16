@@ -13,7 +13,7 @@
 // to it, because a hidden thread stays addressable by id. The workers themselves
 // get nothing from this plugin; the inbox reads bb's own thread state.
 import { z } from "zod";
-import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import type { BbPluginApi, NewThreadRequest } from "@get-bb/plugin-sdk";
 import { createPullRequestTracker } from "./server/pull-requests";
 import {
   closedSchema,
@@ -27,7 +27,6 @@ import {
   routeSchema,
   rpcContract,
   sectionNotesBySourceSchema,
-  type Attachment,
   type ClosedMap,
   type PinnedMap,
   type DispatchInput,
@@ -85,26 +84,32 @@ When you think work will need some designing or planning, we should start with a
 
 If the user asks for a specific model or provider though, you should respect that.`;
 
-/** Text-only stays a plain prompt; with files, the text plus one part per attachment. */
-function promptFor(text: string, attachments: readonly Attachment[]) {
-  if (attachments.length === 0) return { prompt: text };
-  return {
-    input: [
-      { type: "text" as const, text, mentions: [] },
-      ...attachments.map((a) =>
-        a.type === "localImage"
-          ? { type: "localImage" as const, path: a.path, ...(a.sourceProjectId ? { sourceProjectId: a.sourceProjectId } : {}) }
-          : {
-              type: "localFile" as const,
-              path: a.path,
-              name: a.name,
-              ...(a.mimeType ? { mimeType: a.mimeType } : {}),
-              ...(a.sizeBytes !== undefined ? { sizeBytes: a.sizeBytes } : {}),
-              ...(a.sourceProjectId ? { sourceProjectId: a.sourceProjectId } : {}),
-            },
-      ),
-    ],
-  };
+type PromptPart = NewThreadRequest["input"][number];
+
+/**
+ * The composer's prompt, as the dispatcher gets it. Skill and command pills
+ * become plain text: they name the worker's skills, which the dispatcher's own
+ * provider may not have. Notes for the dispatcher follow as one more part.
+ */
+function dispatcherInput(input: readonly PromptPart[], notes: readonly string[]): PromptPart[] {
+  const commands: string[] = [];
+  const parts = input.map((part) => {
+    if (part.type !== "text") return part;
+    const mentions = part.mentions.filter((m) => {
+      if (m.resource.kind !== "command") return true;
+      commands.push(`${m.resource.trigger}${m.resource.name}`);
+      return false;
+    });
+    return { ...part, mentions };
+  });
+  const allNotes = [
+    ...(commands.length > 0
+      ? [`The user invoked ${commands.join(", ")}. Keep ${commands.length > 1 ? "them" : "it"}, as written, at the start of the worker's prompt.`]
+      : []),
+    ...notes,
+  ];
+  if (allNotes.length === 0) return parts;
+  return [...parts, { type: "text", text: allNotes.map((n) => `---\n${n}`).join("\n\n"), mentions: [] }];
 }
 
 export default async function plugin(bb: BbPluginApi) {
@@ -348,38 +353,27 @@ export default async function plugin(bb: BbPluginApi) {
       await saveSectionNotes();
       return { ok: true as const };
     },
-    dispatch: async ({ text, projectId, override, attachments, workstream }) => {
-      const projects = await bb.sdk.projects.list({ includePersonal: true });
-      const chosen = projectId ? projects.find((p) => p.id === projectId) : undefined;
-      if (projectId && !chosen) throw new Error("That project no longer exists.");
+    dispatch: async ({ mode, request, workstream }) => {
       const section = await resolveWorkstream(workstream);
       // A direct start is an ordinary root thread: bb's thread list already
       // shows it in the inbox, so there is no dispatcher and no route to record.
-      if (override) {
+      if (mode === "start") {
         const thread = await bb.sdk.threads.spawn({
-          projectId: chosen?.id ?? (await personalProject()),
-          environment: { type: "project-default" },
-          providerId: override.providerId,
-          model: override.model,
-          ...(override.reasoningLevel ? { reasoningLevel: override.reasoningLevel } : {}),
-          permissionMode: "full",
+          ...request,
           visibility: "visible",
           ...(section ? { sectionId: section.id } : {}),
-          ...promptFor(text, attachments),
         });
         return { threadId: thread.id };
       }
-      // The words stay verbatim; the chosen project follows them as a note.
-      let prompt = chosen
-        ? `${text}\n\n---\nThe user chose the "${chosen.name}" project (${chosen.id}) for this. Use it and don't reconsider the project. You still choose the provider and model.`
-        : text;
+      const notes: string[] = [];
       if (section) {
-        prompt += `\n\n---\nThe user filed this under the "${section.name}" workstream (section ${section.id}). Use it and don't reconsider the workstream.`;
+        notes.push(`The user filed this under the "${section.name}" workstream (section ${section.id}). Use it and don't reconsider the workstream.`);
       }
       // The worker starts in a project only the dispatcher knows, so the files must be handed on by path.
-      if (attachments.length > 0) {
-        prompt += `\n\n---\nThe user attached: ${attachments.map((a) => `${a.type === "localImage" ? "--image" : "--file"} ${a.path}`).join(", ")}`;
-      }
+      const files = request.input.flatMap((p) =>
+        p.type === "localImage" ? [`--image ${p.path}`] : p.type === "localFile" ? [`--file ${p.path}`] : [],
+      );
+      if (files.length > 0) notes.push(`The user attached: ${files.join(", ")}`);
       const thread = await bb.sdk.threads.spawn({
         projectId: await personalProject(),
         environment: { type: "project-default" },
@@ -389,7 +383,7 @@ export default async function plugin(bb: BbPluginApi) {
         permissionMode: "full",
         // Visible, so bb's thread list (and our inbox) see it while it works.
         visibility: "visible",
-        ...promptFor(prompt, attachments),
+        input: dispatcherInput(request.input, notes),
         pluginMetadata: { workflow: "dispatcher" },
       });
       await save({
