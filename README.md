@@ -21,7 +21,10 @@ Then open **Inbox** in bb's sidebar.
 
 The dispatcher runs on opencode with DeepSeek Flash by default. If you don't
 use that provider, pick another one under **Settings → Inbox → Dispatcher**
-before your first task. PR status needs the `gh` CLI, signed in.
+before your first task. If a saved dispatcher model is later removed from its
+provider's catalog, Inbox updates it to the current default (or another valid
+model from that provider) the next time it loads or dispatches. PR status needs
+the `gh` CLI, signed in.
 
 ## How it works
 

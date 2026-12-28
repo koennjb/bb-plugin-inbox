@@ -16,6 +16,13 @@ import { z } from "zod";
 import type { BbPluginApi, NewThreadRequest } from "@get-bb/plugin-sdk";
 import { createPullRequestTracker } from "./server/pull-requests";
 import {
+  DISPATCHER_DEFAULTS,
+  resolveDispatcherConfig,
+  type DispatcherCatalogs,
+  type DispatcherConfigRepairReason,
+  type DispatcherProviderCatalog,
+} from "./lib/dispatcher";
+import {
   closedSchema,
   pinnedSchema,
   CONFIG_CHANGED,
@@ -39,13 +46,6 @@ import {
 } from "./lib/contract";
 
 export type { DispatcherConfig, DoneMap, Route };
-
-/** Defaults for the dispatcher. Editable on this plugin's page in bb's Settings. */
-const DISPATCHER_DEFAULTS = {
-  providerId: "acp-opencode",
-  model: "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash",
-  reasoningLevel: null,
-} as const;
 
 const CONFIG_KEY = "dispatcher-config";
 const ROUTES_KEY = "dispatches";
@@ -113,19 +113,85 @@ function dispatcherInput(input: readonly PromptPart[], notes: readonly string[])
 }
 
 export default async function plugin(bb: BbPluginApi) {
+  // Check the saved dispatcher against bb's live provider catalogs. A model
+  // that disappeared (like the old default) is replaced with the current
+  // default or another valid model, while a choice that still exists stays.
+  async function providerCatalog(
+    providerId: string,
+    providers: Awaited<ReturnType<typeof bb.sdk.providers.list>>,
+  ): Promise<DispatcherProviderCatalog | null> {
+    const info = providers.find((p) => p.id === providerId);
+    if (!info) return { providerId, exists: false, available: false, models: [] };
+    if (!info.available) return { providerId, exists: true, available: false, models: [] };
+    try {
+      const result = await bb.sdk.providers.models({ providerId });
+      const models = [...result.models, ...result.selectedOnlyModels].map((m) => ({
+        id: m.id,
+        model: m.model,
+        isDefault: m.isDefault,
+      }));
+      return {
+        providerId,
+        exists: true,
+        available: !(result.modelLoadError && result.modelLoadError.providerId === providerId),
+        models,
+      };
+    } catch (cause) {
+      bb.log.warn(`read models for ${providerId}: ${cause}`);
+      return null;
+    }
+  }
+
+  async function repairConfig(
+    config: DispatcherConfig,
+  ): Promise<{ config: DispatcherConfig; reason: DispatcherConfigRepairReason | null }> {
+    try {
+      const providers = await bb.sdk.providers.list();
+      const providerIds = [...new Set([config.providerId, DISPATCHER_DEFAULTS.providerId])];
+      const loaded = await Promise.all(
+        providerIds.map(async (id) => [id, await providerCatalog(id, providers)] as const),
+      );
+      const catalogs: DispatcherCatalogs = Object.fromEntries(loaded);
+      const resolved = resolveDispatcherConfig(config, catalogs);
+      return { config: resolved.config, reason: resolved.reason };
+    } catch (cause) {
+      bb.log.warn(`validate dispatcher config: ${cause}`);
+      return { config, reason: null };
+    }
+  }
+
   // The dispatcher's setup lives in plugin storage and is edited in our own
   // settings section (app.tsx), which uses bb's provider/model picker. The
   // first run copies anything set through the old declarative settings.
   const storedConfig = dispatcherConfigSchema.safeParse(await bb.storage.kv.get(CONFIG_KEY));
-  let current: DispatcherConfig = storedConfig.success
+  const savedConfig: DispatcherConfig = storedConfig.success
     ? storedConfig.data
     : { ...DISPATCHER_DEFAULTS, instructions: "" };
-  if (!storedConfig.success) await bb.storage.kv.set(CONFIG_KEY, current);
+  const migrated = await repairConfig(savedConfig);
+  let current: DispatcherConfig = migrated.config;
+  if (!storedConfig.success || migrated.reason) {
+    if (migrated.reason) {
+      bb.log.info(
+        `dispatcher model ${savedConfig.providerId}/${savedConfig.model} is no longer available (${migrated.reason}); using ${current.providerId}/${current.model}`,
+      );
+    }
+    await bb.storage.kv.set(CONFIG_KEY, current);
+  }
   async function saveConfig(next: DispatcherConfig) {
     current = next;
     await bb.storage.kv.set(CONFIG_KEY, current);
     bb.realtime.publish(CONFIG_CHANGED, null);
     bb.realtime.publish(ROUTES_CHANGED, null);
+  }
+  async function ensureConfigCurrent(): Promise<DispatcherConfig> {
+    const { config, reason } = await repairConfig(current);
+    if (reason) {
+      bb.log.info(
+        `dispatcher model ${current.providerId}/${current.model} is no longer available (${reason}); using ${config.providerId}/${config.model}`,
+      );
+      await saveConfig(config);
+    }
+    return current;
   }
 
   const routes = new Map<string, Route>();
@@ -304,9 +370,14 @@ export default async function plugin(bb: BbPluginApi) {
       );
       return out;
     },
-    config: async () => ({ config: current, defaultInstructions: DEFAULT_DISPATCHER_INSTRUCTIONS }),
+    config: async () => ({
+      config: await ensureConfigCurrent(),
+      defaultInstructions: DEFAULT_DISPATCHER_INSTRUCTIONS,
+    }),
     setConfig: async (patch) => {
-      await saveConfig(dispatcherConfigSchema.parse({ ...current, ...patch }));
+      const next = dispatcherConfigSchema.parse({ ...current, ...patch });
+      const { config } = await repairConfig(next);
+      await saveConfig(config);
       return { config: current };
     },
     setDone: async ({ threadId, done: isDone }) => {
@@ -374,12 +445,13 @@ export default async function plugin(bb: BbPluginApi) {
         p.type === "localImage" ? [`--image ${p.path}`] : p.type === "localFile" ? [`--file ${p.path}`] : [],
       );
       if (files.length > 0) notes.push(`The user attached: ${files.join(", ")}`);
+      const dispatcher = await ensureConfigCurrent();
       const thread = await bb.sdk.threads.spawn({
         projectId: await personalProject(),
         environment: { type: "project-default" },
-        providerId: current.providerId,
-        model: current.model,
-        ...(current.reasoningLevel ? { reasoningLevel: current.reasoningLevel } : {}),
+        providerId: dispatcher.providerId,
+        model: dispatcher.model,
+        ...(dispatcher.reasoningLevel ? { reasoningLevel: dispatcher.reasoningLevel } : {}),
         permissionMode: "full",
         // Visible, so bb's thread list (and our inbox) see it while it works.
         visibility: "visible",
