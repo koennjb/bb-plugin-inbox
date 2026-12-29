@@ -19,7 +19,8 @@ bb plugin install https://github.com/koennjb/bb-plugin-inbox --yes
 
 Then open **Inbox** in bb's sidebar.
 
-The dispatcher runs on opencode with DeepSeek Flash by default. If you don't
+The dispatcher runs on opencode with the December DeepSeek Flash build
+(`deepseek-v4p1-flash-1214-us`) by default. If you don't
 use that provider, pick another one under **Settings → Inbox → Dispatcher**
 before your first task. If a saved dispatcher model is later removed from its
 provider's catalog, Inbox updates it to the current default (or another valid

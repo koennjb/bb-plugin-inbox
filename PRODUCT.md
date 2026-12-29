@@ -13,7 +13,7 @@ One engineer running 5–15 coding-agent threads at once in bb, across Claude Co
 The Inbox page is the user's home for delegated work. It replaces a single long-lived "delegation thread" that became slow and context-heavy. Each delegation starts fresh. The page answers one question at a glance: what needs me right now?
 
 ## Operating Context
-- Delegation is two-step. The user writes one plain message. A cheap, fast dispatcher agent (DeepSeek Flash on opencode by default) picks the project, takes a short look, chooses any provider and model itself, and starts the work with bb's own `bb thread spawn`. There are no routing rules and no custom commands. Preferences come from the user's own skills and instructions.
+- Delegation is two-step. The user writes one plain message. A cheap, fast dispatcher agent (DeepSeek Flash on opencode by default — the December `deepseek-v4p1-flash-1214-us` build) picks the project, takes a short look, chooses any provider and model itself, and starts the work with bb's own `bb thread spawn`. There are no routing rules and no custom commands. Preferences come from the user's own skills and instructions.
 - Some workers orchestrate their own sub-threads. Children escalate to their parent with bb's native parent notifications and interactions. Only root threads ever reach the user.
 - Status comes from native bb thread state (pending interactions, unread, running) and from the GitHub PR Status plugin. Roots and sub-agents need no special tools or prompting.
 
