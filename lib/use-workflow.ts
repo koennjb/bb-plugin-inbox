@@ -185,7 +185,7 @@ export function useRefreshButton(tree: readonly PluginSidebarThread[]) {
 const MODEL_POLL_MS = 60_000;
 const MAX_MODEL_THREADS = 200;
 
-/** "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash" → "deepseek-v4p1-flash". */
+/** "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-us" → "deepseek-v4p1-flash-1214-us". */
 export const modelLabel = (model: string) => model.split("/").pop() ?? model;
 
 /**

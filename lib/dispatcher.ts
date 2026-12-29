@@ -1,9 +1,10 @@
 // The dispatcher's model selection. Kept pure so the rules are easy to test:
 //
 // - The defaults name a model that exists in the live `acp-opencode` catalog.
-//   We use the rolling base US alias (`.../routers/deepseek-v4p1-flash-us`),
-//   not a dated snapshot or priority/spot tier: it follows DeepSeek Flash
-//   updates without needing a plugin release, and costs the standard rate.
+//   We pin the December DeepSeek Flash release
+//   (`.../routers/deepseek-v4p1-flash-1214-us`) rather than the rolling base
+//   alias: the base alias does not resolve to the cheaper December build, and
+//   the dated US router is the standard tier (not priority or spot).
 // - A saved config keeps the user's explicit provider, model and reasoning
 //   level as long as that model is still offered. If the model (or the whole
 //   provider) has disappeared from the live catalog, use the current default
@@ -14,7 +15,7 @@ import type { DispatcherConfig } from "./contract.ts";
 
 export const DISPATCHER_DEFAULTS = {
   providerId: "acp-opencode",
-  model: "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-us",
+  model: "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-us",
   reasoningLevel: null,
 } as const satisfies Pick<DispatcherConfig, "providerId" | "model" | "reasoningLevel">;
 

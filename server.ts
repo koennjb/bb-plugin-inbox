@@ -76,7 +76,7 @@ Prefer dispatching with full permission mode.
 
 Generally we have three buckets of models small, medium, large. Lately we have been preferring these models for each bucket:
 
-Small: Deepseek Flash 4.1
+Small: DeepSeek Flash 4.1 (fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-us)
 Medium: Sonnet 5.5
 Large: Opus 5.5
 
